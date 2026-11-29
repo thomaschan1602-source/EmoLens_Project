@@ -1,0 +1,211 @@
+{
+  "best_model": "imp_chi2_tuned",
+  "n_collected_errors": 60,
+  "n_reported_examples": 14,
+  "member_coverage": {
+    "Member 1": 2,
+    "Member 2": 2,
+    "Member 3": 2,
+    "Member 4": 3,
+    "Member 5": 3,
+    "Member 6": 2
+  },
+  "error_type_counts_reported": {
+    "mixed / multi-emotion sentence": 4,
+    "negation / polarity flip": 6,
+    "semantically adjacent emotions": 1,
+    "lexical ambiguity": 3
+  },
+  "error_type_counts": {
+    "lexical ambiguity": 7,
+    "mixed / multi-emotion sentence": 26,
+    "negation / polarity flip": 17,
+    "semantically adjacent emotions": 10
+  },
+  "examples": [
+    {
+      "idx": 12,
+      "text": "i pay attention it deepens into a feeling of being invaded and helpless",
+      "true": "fear",
+      "pred": "sadness",
+      "error_type": "mixed / multi-emotion sentence",
+      "examined_by": "Member 1",
+      "explanation": "Ground-truth is fear, but the model read 'helpless' as sadness. The clause 'invaded and helpless' is genuinely mixed: 'invaded' is fear/threat imagery while 'helpless' overlaps sadness, and the model weighted the more frequent sadness lexeme."
+    },
+    {
+      "idx": 13,
+      "text": "i just feel extremely comfortable with the group of people that i dont even need to hide myself",
+      "true": "joy",
+      "pred": "anger",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 1",
+      "explanation": "True label is joy, predicted anger. The negator 'dont' + 'hide myself' flipped the reading: the model saw 'hide' as distress/anger and missed that the speaker is 'extremely comfortable' — a polarity flip."
+    },
+    {
+      "idx": 86,
+      "text": "i feel like i am in paradise kissing those sweet lips make me feel like i dive into a magical world of love",
+      "true": "joy",
+      "pred": "love",
+      "error_type": "semantically adjacent emotions",
+      "examined_by": "Member 2",
+      "explanation": "True joy, predicted love. The text literally ends in 'world of love', so the model assigned love; the human label joy rests on the overall 'paradise' elation, illustrating the joy<->love boundary the model cannot resolve."
+    },
+    {
+      "idx": 10,
+      "text": "i don t feel particularly agitated",
+      "true": "fear",
+      "pred": "anger",
+      "error_type": "lexical ambiguity",
+      "examined_by": "Member 2",
+      "explanation": "True fear, predicted anger. 'agitated' is treated as an anger cue, but the negation 'don t feel' inverts it; the intended fear is implicit and the model has no context for it; a lexical-ambiguity plus negation case."
+    },
+    {
+      "idx": 36,
+      "text": "i feel very honoured to be included in a magzine which prioritises health and clean living so highly im curious do any of you read magazines concerned with health and clean lifestyles such as the green parent",
+      "true": "joy",
+      "pred": "surprise",
+      "error_type": "mixed / multi-emotion sentence",
+      "examined_by": "Member 3",
+      "explanation": "True joy, predicted surprise. The sentence carries 'honoured' (joy) but also 'curious' and a question form, which the model read as surprise; the connector-heavy, multi-clause structure scattered the signal."
+    },
+    {
+      "idx": 53,
+      "text": "i can t stop the anxiety i feel when i m alone when i ve got no distractions",
+      "true": "sadness",
+      "pred": "joy",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 3",
+      "explanation": "True sadness, predicted joy. The negator 'can t stop the anxiety' should signal distress, but 'anxiety' alone and the un-negated framing led the model to a positive reading — a polarity flip that turns an anxious confession into apparent joy."
+    },
+    {
+      "idx": 55,
+      "text": "i have tried to see what it would be like if i liked one of my girl friends but it has never really worked and i can only ever feel an emotional connection to them because they are my friends",
+      "true": "sadness",
+      "pred": "love",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 4",
+      "explanation": "True sadness, predicted love. The phrase 'i liked one of my girl friends' / 'emotional connection' carries love vocabulary, but the speaker is describing a failed attempt ('never really worked'); the model keyed on love lexemes and missed the negative outcome."
+    },
+    {
+      "idx": 62,
+      "text": "i spent wandering around still kinda dazed and not feeling particularly sociable but because id been in hiding for a couple for days and it was getting to be a little unhealthy i made myself go down to the cross and hang out with folks",
+      "true": "joy",
+      "pred": "surprise",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 4",
+      "explanation": "True joy, predicted surprise. 'dazed' and the long wandering clause read as surprise/confusion to the model, while the true label captures the eventual relief of socialising; the multi-clause, contrastive structure ('but because...') split the signal."
+    },
+    {
+      "idx": 67,
+      "text": "i feel a bit stressed even though all the things i have going on are fun",
+      "true": "anger",
+      "pred": "sadness",
+      "error_type": "mixed / multi-emotion sentence",
+      "examined_by": "Member 4",
+      "explanation": "True anger, predicted sadness. 'stressed' is the model's sadness cue, but 'even though all the things... are fun' is the contrastive connector that defines the anger/stress-at-fun tension; the model latched onto the stronger lexeme and dropped the framing."
+    },
+    {
+      "idx": 98,
+      "text": "i feel my heart is tortured by what i have done",
+      "true": "anger",
+      "pred": "fear",
+      "error_type": "lexical ambiguity",
+      "examined_by": "Member 5",
+      "explanation": "True anger, predicted fear. 'heart is tortured' is read as fear (threat/torture imagery), but the human label anger reflects self-directed guilt over 'what i have done'; 'tortured' is lexically ambiguous between fear and anger without context."
+    },
+    {
+      "idx": 100,
+      "text": "i feel needy but comfortable with it i feel vulnerable but secure i feel the urge to cum hard but i get no relief",
+      "true": "sadness",
+      "pred": "fear",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 5",
+      "explanation": "True sadness, predicted fear. The text lists vulnerable states ('needy', 'vulnerable', 'urge') that the model read as fear, but 'no relief' frames it as sadness/despair; the stacked contrasting pairs defeated the linear model."
+    },
+    {
+      "idx": 103,
+      "text": "i feel agitated with myself that i did not foresee her frustrations earlier leading to the ending of our relationship",
+      "true": "fear",
+      "pred": "anger",
+      "error_type": "negation / polarity flip",
+      "examined_by": "Member 5",
+      "explanation": "True fear, predicted anger. 'agitated' and 'frustrations' are anger cues, but 'fear' here is the anticipatory anxiety of not foreseeing the breakup; the model has no representation of the future-oriented dread and defaulted to anger."
+    },
+    {
+      "idx": 121,
+      "text": "made a wonderfull new friend",
+      "true": "joy",
+      "pred": "sadness",
+      "error_type": "lexical ambiguity",
+      "examined_by": "Member 6",
+      "explanation": "True joy, predicted sadness. The positive 'wonderfull new friend' is joy, but the very short, low-signal sentence and the unusual spelling 'wonderfull' gave the chi2-selected features little to work with; a lexical/signal-poverty ambiguity."
+    },
+    {
+      "idx": 131,
+      "text": "im feeling generous today heres one more you may have already seen but is good for a chuckle",
+      "true": "love",
+      "pred": "joy",
+      "error_type": "mixed / multi-emotion sentence",
+      "examined_by": "Member 6",
+      "explanation": "True love, predicted joy. 'generous' and 'good for a chuckle' read as joy/cheer, but the human label love captures the warm, giving intent behind 'feeling generous'; the generosity-as-love reading is beyond the model's lexicon."
+    }
+  ],
+  "confusion_matrix_true_norm": [
+    [
+      0.919105,
+      0.015491,
+      0.005164,
+      0.036145,
+      0.017212,
+      0.006885
+    ],
+    [
+      0.007194,
+      0.88777,
+      0.079137,
+      0.005755,
+      0.004317,
+      0.015827
+    ],
+    [
+      0.012579,
+      0.056604,
+      0.918239,
+      0.012579,
+      0.0,
+      0.0
+    ],
+    [
+      0.029091,
+      0.029091,
+      0.003636,
+      0.912727,
+      0.025455,
+      0.0
+    ],
+    [
+      0.040179,
+      0.0,
+      0.008929,
+      0.03125,
+      0.852679,
+      0.066964
+    ],
+    [
+      0.015152,
+      0.045455,
+      0.0,
+      0.0,
+      0.045455,
+      0.893939
+    ]
+  ],
+  "labels": [
+    "sadness",
+    "joy",
+    "love",
+    "anger",
+    "fear",
+    "surprise"
+  ]
+}

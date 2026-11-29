@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EmoLens · Emotion Classifier</title>
+<style>
+/* ============ THEME TOKENS ============ */
+:root{
+  --bg:#0f1020; --bg2:#171831; --card:#1e2040; --card2:#262a52;
+  --txt:#eef0ff; --muted:#a6acd8; --line:#33386a;
+  --pri:#7c5cff; --pri2:#5cc8ff; --acc:#ff5ca8;
+  --sad:#5b8def; --joy:#ffd24a; --love:#ff5ca8;
+  --ang:#ff5c5c; --fea:#9b6bff; --sur:#3ad29f;
+  --ok:#3ad29f; --warn:#ffb454; --bad:#ff5c5c;
+  --radius:16px; --shadow:0 10px 40px rgba(0,0,0,.4);
+}
+[data-theme="light"]{
+  --bg:#f4f5fb; --bg2:#eaecf8; --card:#ffffff; --card2:#f7f8ff;
+  --txt:#1a1d3a; --muted:#5a5f86; --line:#dde1f0;
+  --pri:#6244ea; --pri2:#1aa9e0; --acc:#e0408f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif;
+  background:linear-gradient(135deg,var(--bg) 0%,var(--bg2) 100%);
+  color:var(--txt);min-height:100vh;line-height:1.55;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;word-break:break-word;
+}
+/* responsive media */
+img,canvas,video,svg{max-width:100%;height:auto}
+pre{white-space:pre-wrap;word-break:break-all}
+/* animated aurora blobs */
+.aurora{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.aurora b{position:absolute;border-radius:50%;filter:blur(80px);opacity:.45;animation:float 18s ease-in-out infinite}
+.aurora b:nth-child(1){width:480px;height:480px;background:var(--pri);top:-120px;left:-80px}
+.aurora b:nth-child(2){width:420px;height:420px;background:var(--pri2);bottom:-120px;right:-60px;animation-delay:-6s}
+.aurora b:nth-child(3){width:360px;height:360px;background:var(--acc);top:40%;left:50%;animation-delay:-12s}
+@keyframes float{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.15)}}
+
+/* ============ LAYOUT ============ */
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px}
+header.nav{
+  position:sticky;top:0;z-index:50;backdrop-filter:blur(12px);
+  background:color-mix(in srgb,var(--bg) 75%,transparent);
+  border-bottom:1px solid var(--line);
+}
+.nav-in{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}
+.logo{font-weight:800;font-size:1.25rem;letter-spacing:.5px;cursor:pointer;
+  background:linear-gradient(90deg,var(--pri),var(--pri2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo .dot{display:inline-block;margin-right:6px}
+.nav-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-left:8px}
+.nav-tabs button{
+  background:transparent;border:none;color:var(--muted);cursor:pointer;
+  padding:8px 12px;border-radius:10px;font-size:.9rem;font-weight:600;transition:.18s}
+.nav-tabs button:hover{color:var(--txt);background:var(--card)}
+.nav-tabs button.active{color:#fff;background:linear-gradient(90deg,var(--pri),var(--pri2))}
+[data-theme="light"] .nav-tabs button.active{color:#fff}
+.nav-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.icon-btn{
+  background:var(--card);border:1px solid var(--line);color:var(--txt);
+  width:38px;height:38px;border-radius:10px;cursor:pointer;font-size:1rem;
+  display:flex;align-items:center;justify-content:center;transition:.18s}
+.icon-btn:hover{background:var(--card2);border-color:var(--pri)}
+.lang-sel,.model-sel{
+  background:var(--card);border:1px solid var(--line);color:var(--txt);
+  padding:8px 10px;border-radius:10px;font-size:.85rem;cursor:pointer}
+main{padding:28px 0 80px}
+.view{display:none;animation:fade .4s ease}
+.view.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ============ CARDS / TYPO ============ */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+.card+.card{margin-top:18px}
+h1.hero{font-size:clamp(2rem,6vw,3.4rem);margin:0 0 10px;line-height:1.1;font-weight:800;
+  background:linear-gradient(90deg,var(--pri),var(--pri2),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2.sec{font-size:1.35rem;margin:0 0 14px;font-weight:700}
+h3.sub{font-size:1.05rem;margin:18px 0 10px;font-weight:700;color:var(--pri2)}
+p.lead{font-size:1.05rem;color:var(--muted);max-width:640px;margin:0 0 18px}
+.muted{color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.col{flex:1;min-width:240px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+/* allow grid children to shrink below content size (prevents canvas/table overflow) */
+.col,.grid2>*,.grid3>*,.hero-cards>*,.opt-grid>*{min-width:0}
+.card canvas{display:block;width:100%;height:auto;max-width:100%}
+.tbl-wrap,.api-pre,.wordcloud{max-width:100%}
+.hero-cards{min-width:0}
+#fwCanvas{max-width:none}
+
+/* ============ BUTTONS / INPUTS ============ */
+.btn{
+  background:linear-gradient(90deg,var(--pri),var(--pri2));color:#fff;border:none;
+  padding:11px 20px;border-radius:11px;font-size:.95rem;font-weight:700;cursor:pointer;transition:.18s;
+  display:inline-flex;align-items:center;gap:8px}
+.btn:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(124,92,255,.4)}
+.btn:active{transform:none}
+.btn.ghost{background:var(--card);color:var(--txt);border:1px solid var(--line)}
+.btn.ghost:hover{background:var(--card2);box-shadow:none}
+.btn.sm{padding:7px 12px;font-size:.82rem}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+textarea,input[type=text],input[type=number],select{
+  width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:12px 14px;border-radius:11px;font-size:.95rem;font-family:inherit;resize:vertical}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px rgba(124,92,255,.18)}
+label.lbl{display:block;font-size:.82rem;color:var(--muted);margin-bottom:6px;font-weight:600}
+.tag{display:inline-flex;align-items:center;gap:6px;background:var(--card2);border:1px solid var(--line);
+  padding:5px 11px;border-radius:20px;font-size:.8rem;font-weight:600}
+.badge{font-size:.7rem;padding:3px 9px;border-radius:20px;font-weight:700;background:var(--card2);color:var(--muted)}
+
+/* ============ RESULT PANEL ============ */
+.result-big{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.emoji-big{font-size:4rem;line-height:1}
+.result-label{font-size:1.8rem;font-weight:800}
+.conf-wrap{flex:1;min-width:200px}
+.conf-bar{height:14px;border-radius:8px;background:var(--bg2);overflow:hidden;border:1px solid var(--line)}
+.conf-fill{height:100%;border-radius:8px;background:linear-gradient(90deg,var(--pri),var(--pri2));transition:width .5s ease}
+.scorebars{display:grid;gap:8px;margin-top:8px}
+.scorebar{display:grid;grid-template-columns:90px 1fr 48px;align-items:center;gap:10px;font-size:.85rem}
+.scorebar .lab{font-weight:600}
+.scorebar .track{height:10px;border-radius:6px;background:var(--bg2);overflow:hidden}
+.scorebar .fill{display:block;height:100%;border-radius:6px;transition:width .5s ease}
+.scorebar .pct{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* emotion palette helpers */
+.e-sad{color:var(--sad)} .e-joy{color:var(--joy)} .e-love{color:var(--love)}
+.e-ang{color:var(--ang)} .e-fea{color:var(--fea)} .e-sur{color:var(--sur)}
+.bg-sad{background:var(--sad)} .bg-joy{background:var(--joy)} .bg-love{background:var(--love)}
+.bg-ang{background:var(--ang)} .bg-fea{background:var(--fea)} .bg-sur{background:var(--sur)}
+
+/* ============ TABLE ============ */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--card2);font-weight:700;color:var(--muted);position:sticky;top:0}
+tr:last-child td{border-bottom:none}
+td .pill{font-size:.72rem;padding:2px 8px;border-radius:12px;font-weight:700;color:#fff}
+
+/* ============ GAME / TEST ============ */
+.game-emoji{font-size:clamp(5rem,18vw,9rem);text-align:center;line-height:1;margin:18px 0;animation:pop .4s ease}
+@keyframes pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+.opt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.opt-btn{
+  background:var(--card2);border:2px solid var(--line);border-radius:12px;padding:16px;
+  cursor:pointer;font-size:1.05rem;font-weight:700;color:var(--txt);transition:.15s;text-align:center}
+.opt-btn:hover{border-color:var(--pri);transform:translateY(-2px)}
+.opt-btn.correct{border-color:var(--ok);background:rgba(58,210,159,.18)}
+.opt-btn.wrong{border-color:var(--bad);background:rgba(255,92,92,.18)}
+.stat-box{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+.stat-box .v{font-size:1.8rem;font-weight:800;color:var(--pri2)}
+.stat-box .k{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+
+/* ============ MUSIC ============ */
+.music-box{position:fixed;right:16px;bottom:16px;z-index:60;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);display:flex;align-items:center;gap:10px;max-width:300px}
+.music-box .pulse{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.music-box .pulse.on{background:var(--ok);animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(58,210,159,.5)}50%{box-shadow:0 0 0 8px rgba(58,210,159,0)}}
+.music-box select{padding:6px 8px;font-size:.8rem;width:auto}
+.music-box .icon-btn{width:32px;height:32px}
+
+/* ============ FIREWORKS CANVAS ============ */
+#fwCanvas{position:fixed;inset:0;pointer-events:none;z-index:100}
+
+/* ============ MISC ============ */
+.match-ring{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.ring-svg{width:130px;height:130px;flex:none}
+.ring-svg circle{transition:stroke-dashoffset .8s ease}
+.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:200;
+  background:var(--card);border:1px solid var(--line);padding:10px 18px;border-radius:11px;box-shadow:var(--shadow);
+  font-size:.9rem;font-weight:600;animation:fade .3s}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--card2);border:1px solid var(--line);padding:4px 10px;border-radius:16px;font-size:.78rem;cursor:pointer}
+.chip:hover{border-color:var(--pri)}
+.wordcloud{position:relative;width:100%;height:300px}
+.history-item{border-left:3px solid var(--pri);padding:8px 12px;background:var(--card2);border-radius:8px;margin-bottom:8px;font-size:.85rem}
+.note{font-size:.8rem;color:var(--muted);margin-top:6px}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.hero-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:28px}
+.hero-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;transition:.18s}
+.hero-card:hover{transform:translateY(-4px);border-color:var(--pri);box-shadow:var(--shadow)}
+.hero-card .ic{font-size:2rem}
+.hero-card .t{font-weight:700;margin-top:8px}
+.hero-card .d{font-size:.82rem;color:var(--muted);margin-top:4px}
+.api-pre{background:#0b0c1a;color:#cdd6ff;padding:14px;border-radius:11px;font-family:"SF Mono",Consolas,monospace;font-size:.8rem;overflow-x:auto;border:1px solid var(--line)}
+[data-theme="light"] .api-pre{background:#1a1d3a;color:#eef0ff}
+.kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:.78rem;font-family:monospace}
+.empty-state{text-align:center;padding:30px;color:var(--muted)}
+.empty-state .ic{font-size:2.6rem;opacity:.5}
+.dotline{height:1px;background:var(--line);margin:18px 0;border:none}
+.flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spacer{flex:1}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.8rem;margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:middle}
+.scroll-hint{font-size:.78rem;color:var(--muted)}
+</style>
+</head>
+<body data-theme="dark">
+<div class="aurora"><b></b><b></b><b></b></div>
+<canvas id="fwCanvas"></canvas>
+
+<!-- ============ NAV ============ -->
+<header class="nav">
+  <div class="wrap nav-in">
+    <div class="logo" onclick="nav('home')"><span class="dot">🎭</span>EmoLens</div>
+    <nav class="nav-tabs" id="navTabs">
+      <button data-v="home" class="active" onclick="nav('home')">🏠 Home</button>
+      <button data-v="sentence" onclick="nav('sentence')">💬 Sentence</button>
+      <button data-v="document" onclick="nav('document')">📄 Document</button>
+      <button data-v="game" onclick="nav('game')">🎮 Emoji Game</button>
+      <button data-v="test" onclick="nav('test')">🧠 Guess Test</button>
+      <button data-v="viz" onclick="nav('viz')">📊 Insights</button>
+      <button data-v="api" onclick="nav('api')">⚙️ API & Tools</button>
+    </nav>
+    <div class="nav-right">
+      <select class="lang-sel" id="langSel" title="Language">
+        <option value="en">EN · English</option>
+        <option value="zh">中文 · Chinese</option>
+      </select>
+      <button class="icon-btn" id="themeBtn" title="Toggle theme">🌙</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<!-- ============ HOME ============ -->
+<section class="view active" id="view-home">
+  <h1 class="hero">EmoLens — Feel Every Sentence</h1>
+  <p class="lead">An interactive <b>emotion classifier</b> that detects six core emotions — <span class="e-sad">Sadness</span>, <span class="e-joy">Joy</span>, <span class="e-love">Love</span>, <span class="e-ang">Anger</span>, <span class="e-fea">Fear</span>, <span class="e-sur">Surprise</span> — from any English or Chinese text. Analyze one sentence, scan a whole document, play an emoji-matching game, test your empathy, and explore model insights. Built as the interactive web app for the <b>CBS4702 Emotion Classification</b> final project.</p>
+  <div class="hero-actions">
+    <button class="btn" onclick="nav('sentence')">🚀 Try the Analyzer</button>
+    <button class="btn ghost" onclick="nav('game')">🎮 Play Emoji Game</button>
+    <button class="btn ghost" onclick="nav('viz')">📊 See Insights</button>
+  </div>
+  <div class="hero-cards">
+    <div class="hero-card" onclick="nav('sentence')"><div class="ic">💬</div><div class="t">Sentence Analyzer</div><div class="d">Type a sentence, get a live emotion label + confidence, with real-time preview.</div></div>
+    <div class="hero-card" onclick="nav('document')"><div class="ic">📄</div><div class="t">Document Analyzer</div><div class="d">Upload or paste a document — every sentence gets its own emotion + conclusion.</div></div>
+    <div class="hero-card" onclick="nav('game')"><div class="ic">🎮</div><div class="t">Emoji Game</div><div class="d">An emoji appears. Type a sentence that matches its emotion. Earn a match %.</div></div>
+    <div class="hero-card" onclick="nav('test')"><div class="ic">🧠</div><div class="t">Guess Test</div><div class="d">A random sentence shows up. Guess the emotion. Fireworks for correct answers!</div></div>
+    <div class="hero-card" onclick="nav('viz')"><div class="ic">📊</div><div class="t">Data Insights</div><div class="d">Emotion distribution, per-class F1, confusion matrix, example predictions.</div></div>
+    <div class="hero-card" onclick="nav('api')"><div class="ic">⚙️</div><div class="t">API & Tools</div><div class="d">Batch classify, custom labels, model selector, usage stats & history.</div></div>
+  </div>
+
+  <div class="card" style="margin-top:22px">
+    <h2 class="sec">🎼 Background Music</h2>
+    <p class="muted" style="margin:0 0 12px">Relaxing ambient music plays while you explore. Switch <b>themes</b> anytime — each theme generates a different generative melody with the Web Audio API (no audio files, fully offline). Toggle on/off in the floating player, bottom-right.</p>
+    <div class="flex">
+      <button class="btn sm" id="homeMusicToggle" onclick="Music.toggle()">▶ Start Music</button>
+      <select class="model-sel" id="homeThemeSel" onchange="Music.setTheme(this.value)">
+        <option value="calm">Calm — slow pads</option>
+        <option value="joyful">Joyful — major arpeggios</option>
+        <option value="mysterious">Mysterious — minor drones</option>
+        <option value="energetic">Energetic — driving pulse</option>
+      </select>
+      <span class="muted" id="musicStatus">Music is off.</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h2 class="sec">🌟 The Six Emotions</h2>
+    <div class="grid3">
+      <div class="hero-card"><div class="ic e-sad">😢</div><div class="t">Sadness <span class="badge">ID 0</span></div><div class="d">Loss, disappointment, grief, feeling down or hopeless.</div></div>
+      <div class="hero-card"><div class="ic e-joy">😄</div><div class="t">Joy <span class="badge">ID 1</span></div><div class="d">Happiness, delight, excitement, positivity and fun.</div></div>
+      <div class="hero-card"><div class="ic e-love">❤️</div><div class="t">Love <span class="badge">ID 2</span></div><div class="d">Affection, warmth, adoration, caring and romance.</div></div>
+      <div class="hero-card"><div class="ic e-ang">😠</div><div class="t">Anger <span class="badge">ID 3</span></div><div class="d">Fury, irritation, frustration, blame and hostility.</div></div>
+      <div class="hero-card"><div class="ic e-fea">😨</div><div class="t">Fear <span class="badge">ID 4</span></div><div class="d">Worry, anxiety, dread, panic and unease.</div></div>
+      <div class="hero-card"><div class="ic e-sur">😲</div><div class="t">Surprise <span class="badge">ID 5</span></div><div class="d">Astonishment, disbelief, the unexpected and shocking.</div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h2 class="sec">📦 Feature Layers</h2>
+    <div class="grid2">
+      <div>
+        <h3 class="sub" style="margin-top:0">基础层 Basic (required)</h3>
+        <ul class="muted" style="padding-left:18px;margin:0">
+          <li>Text input — single sentence, multi-line, or file upload</li>
+          <li>Classification result — emotion label + confidence %</li>
+          <li>Multi-language — English & Chinese</li>
+          <li>Export — JSON & CSV</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="sub" style="margin-top:0">增强层 Enhanced</h3>
+        <ul class="muted" style="padding-left:18px;margin:0">
+          <li>Batch processing of multiple texts</li>
+          <li>Visualizations — word cloud, emotion pie chart</li>
+          <li>Programmatic API for third-party calls</li>
+          <li>History with before/after comparison</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="sub" style="margin-top:0">体验层 Experience</h3>
+        <ul class="muted" style="padding-left:18px;margin:0">
+          <li>Real-time preview while typing</li>
+          <li>Custom label library — extend categories</li>
+          <li>Model selector — switch between models</li>
+          <li>Usage statistics — call count, hot words</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="sub" style="margin-top:0">✨ Decoration</h3>
+        <ul class="muted" style="padding-left:18px;margin:0">
+          <li>Firework particle effects on correct answers</li>
+          <li>Generative background music on the homepage</li>
+          <li>Switchable music themes anytime</li>
+          <li>Animated aurora background & smooth transitions</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SENTENCE ANALYZER ============ -->
+<section class="view" id="view-sentence">
+  <h2 class="sec">💬 One-Sentence Analyzer <span class="badge" id="sModelBadge">model: improved</span></h2>
+  <p class="muted">Type any sentence. The classifier scores it against all six emotions in real time and shows the top label with a confidence percentage.</p>
+
+  <div class="card">
+    <label class="lbl">Your text (English or Chinese)</label>
+    <textarea id="sInput" rows="3" placeholder="e.g. I'm so proud of you, this is wonderful! / 我为你感到骄傲，太棒了！"></textarea>
+    <div class="flex" style="margin-top:10px">
+      <button class="btn sm" onclick="S.run()">🔍 Analyze</button>
+      <button class="btn ghost sm" onclick="S.loadSample()">🎲 Sample</button>
+      <button class="btn ghost sm" onclick="S.clear()">Clear</button>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" onclick="S.exportJSON()">⬇ JSON</button>
+      <button class="btn ghost sm" onclick="S.exportCSV()">⬇ CSV</button>
+    </div>
+    <div class="note" id="sPreview"></div>
+  </div>
+
+  <div class="card" id="sResult" style="display:none">
+    <div class="result-big">
+      <div class="emoji-big" id="sEmoji">🙂</div>
+      <div>
+        <div class="muted" style="font-size:.8rem">PREDICTED EMOTION</div>
+        <div class="result-label" id="sLabel">—</div>
+        <div class="muted" id="sSubLabel">confidence —</div>
+      </div>
+      <div class="conf-wrap">
+        <div class="conf-bar"><div class="conf-fill" id="sConfFill" style="width:0%"></div></div>
+        <div class="muted" style="font-size:.78rem;margin-top:5px" id="sConfText">0%</div>
+      </div>
+    </div>
+    <hr class="dotline">
+    <h3 class="sub" style="margin-top:0">All emotion scores</h3>
+    <div class="scorebars" id="sScores"></div>
+    <hr class="dotline">
+    <div class="flex">
+      <span class="muted">Conclusion:</span>
+      <span id="sConclusion"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DOCUMENT ANALYZER ============ -->
+<section class="view" id="view-document">
+  <h2 class="sec">📄 Document Analyzer</h2>
+  <p class="muted">Paste a full document or upload a <code>.txt</code> file. Every sentence is analyzed individually, given an emotion label and a short conclusion. The overall emotion distribution is shown as a pie chart and a word cloud.</p>
+
+  <div class="card">
+    <label class="lbl">Document text</label>
+    <textarea id="dInput" rows="6" placeholder="Paste a paragraph, an email, an article..."></textarea>
+    <div class="flex" style="margin-top:10px">
+      <button class="btn sm" onclick="D.run()">📄 Analyze Document</button>
+      <label class="btn ghost sm" style="cursor:pointer">📁 Upload .txt
+        <input type="file" accept=".txt,.md,.csv" onchange="D.upload(event)" style="display:none">
+      </label>
+      <button class="btn ghost sm" onclick="D.loadSample()">🎲 Sample</button>
+      <button class="btn ghost sm" onclick="D.clear()">Clear</button>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" onclick="D.exportJSON()">⬇ JSON</button>
+      <button class="btn ghost sm" onclick="D.exportCSV()">⬇ CSV</button>
+    </div>
+  </div>
+
+  <div id="dOverview" style="display:none">
+    <div class="grid2">
+      <div class="card">
+        <h3 class="sub" style="margin-top:0">Emotion Distribution</h3>
+        <canvas id="dPie" width="320" height="260"></canvas>
+        <div class="legend" id="dLegend"></div>
+      </div>
+      <div class="card">
+        <h3 class="sub" style="margin-top:0">Word Cloud</h3>
+        <div class="wordcloud" id="dCloud"></div>
+        <div class="note">Top emotion-bearing words by score weight.</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">Overall Conclusion</h3>
+      <p id="dOverall" style="margin:0"></p>
+    </div>
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">Per-Sentence Analysis</h3>
+      <div class="tbl-wrap">
+        <table id="dTable">
+          <thead><tr><th>#</th><th>Sentence</th><th>Emotion</th><th>Conf.</th><th>Conclusion</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="empty-state" id="dEmpty"><div class="ic">📄</div><p>Analyze a document to see per-sentence emotions, a distribution pie, word cloud and conclusions.</p></div>
+</section>
+
+<!-- ============ EMOJI GAME ============ -->
+<section class="view" id="view-game">
+  <h2 class="sec">🎮 Emoji Emotion Game</h2>
+  <p class="muted">An emoji appears representing one of the six emotions. Type a sentence whose emotion matches the emoji. We classify your sentence and show the <b>match %</b>. Score ≥ 70% triggers fireworks! 🎆</p>
+
+  <div class="card">
+    <div class="flex" style="justify-content:space-between">
+      <div class="stat-box"><div class="v" id="gScore">0</div><div class="k">Score</div></div>
+      <div class="stat-box"><div class="v" id="gRound">1</div><div class="k">Round</div></div>
+      <div class="stat-box"><div class="v" id="gBest">0%</div><div class="k">Best Match</div></div>
+      <div class="stat-box"><div class="v" id="gStreak">0</div><div class="k">Streak 🔥</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="muted" style="text-align:center">Match this emoji's emotion:</div>
+    <div class="game-emoji" id="gEmoji">😄</div>
+    <div style="text-align:center;margin-bottom:10px">
+      <span class="tag" id="gTarget">Target: Joy</span>
+    </div>
+    <label class="lbl">Type a sentence that conveys this emotion</label>
+    <input type="text" id="gInput" placeholder="Type your sentence and press Enter…" onkeydown="if(event.key==='Enter')G.check()">
+    <div class="flex" style="margin-top:10px">
+      <button class="btn sm" onclick="G.check()">✓ Check Match</button>
+      <button class="btn ghost sm" onclick="G.next()">⏭ Next Emoji</button>
+    </div>
+    <div id="gResult" style="margin-top:14px;display:none">
+      <div class="match-ring">
+        <svg class="ring-svg" viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="52" stroke="var(--bg2)" stroke-width="12" fill="none"/>
+          <circle id="gRing" cx="60" cy="60" r="52" stroke="var(--pri)" stroke-width="12" fill="none"
+            stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" transform="rotate(-90 60 60)"/>
+          <text id="gRingTxt" x="60" y="66" text-anchor="middle" font-size="24" font-weight="800" fill="var(--txt)">0%</text>
+        </svg>
+        <div>
+          <div class="muted" style="font-size:.8rem">YOUR SENTENCE EMOTION</div>
+          <div class="result-label" id="gEmotion">—</div>
+          <div class="muted" id="gFeedback"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GUESS TEST ============ -->
+<section class="view" id="view-test">
+  <h2 class="sec">🧠 Emotion Guess Test</h2>
+  <p class="muted">A random sentence appears. Guess which of the six emotions it expresses. Correct answers trigger fireworks and build your streak!</p>
+
+  <div class="card">
+    <div class="flex" style="justify-content:space-between">
+      <div class="stat-box"><div class="v" id="tScore">0</div><div class="k">Score</div></div>
+      <div class="stat-box"><div class="v" id="tQ">1</div><div class="k">Question</div></div>
+      <div class="stat-box"><div class="v" id="tAcc">0%</div><div class="k">Accuracy</div></div>
+      <div class="stat-box"><div class="v" id="tStreak">0</div><div class="k">Streak 🔥</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="muted" style="text-align:center">Read this sentence and guess the emotion:</div>
+    <div class="card" style="background:var(--card2);text-align:center;font-size:1.15rem;margin:14px 0;font-style:italic" id="tSentence">“…”</div>
+    <div class="opt-grid" id="tOpts"></div>
+    <div id="tExplain" style="margin-top:14px;display:none"></div>
+    <div class="flex" style="margin-top:14px">
+      <button class="btn sm" onclick="T.next()">⏭ Next Question</button>
+      <button class="btn ghost sm" onclick="T.reset()">↺ Reset</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ INSIGHTS / VIZ ============ -->
+<section class="view" id="view-viz">
+  <h2 class="sec">📊 Data & Model Insights</h2>
+  <p class="muted">Visualizations required by the project spec: emotion-class distribution, per-class F1 scores, and a confusion matrix for the best model, plus an example-prediction explorer (including some incorrect ones).</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">Emotion Distribution — dair-ai/emotion (train)</h3>
+      <canvas id="vDist" width="380" height="260"></canvas>
+      <div class="note">Counts: sadness 4,666 · joy 5,362 · love 1,304 · anger 2,159 · fear 1,937 · surprise 572.</div>
+    </div>
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">Per-class F1 (best model)</h3>
+      <canvas id="vF1" width="380" height="260"></canvas>
+      <div class="note">TF-IDF + chi2 + class-weighted LogReg (best model), macro-F1 = 0.864 on test.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 class="sub" style="margin-top:0">Confusion Matrix (best model, test set, normalized rows)</h3>
+    <canvas id="vConf" width="560" height="360"></canvas>
+    <div class="legend">
+      <i class="bg-sad"></i>Sadness <i class="bg-joy"></i>Joy <i class="bg-love"></i>Love
+      <i class="bg-ang"></i>Anger <i class="bg-fea"></i>Fear <i class="bg-sur"></i>Surprise
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 class="sub" style="margin-top:0">Example Predictions Explorer <span class="badge">includes incorrect</span></h3>
+    <div class="flex" style="margin-bottom:10px">
+      <button class="btn ghost sm" onclick="Viz.filterEx('all')" id="exAll">All</button>
+      <button class="btn ghost sm" onclick="Viz.filterEx('correct')" id="exCorrect">✓ Correct</button>
+      <button class="btn ghost sm" onclick="Viz.filterEx('wrong')" id="exWrong">✗ Incorrect</button>
+    </div>
+    <div class="tbl-wrap">
+      <table id="vEx">
+        <thead><tr><th>Text</th><th>True</th><th>Predicted</th><th>Outcome</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 class="sub" style="margin-top:0">Model Comparison</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Model</th><th>Type</th><th>Accuracy</th><th>Macro-F1</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>BoW + Logistic Regression</td><td>Baseline</td><td>0.886</td><td>0.837</td><td>Unigrams, 10k vocab, stop-words removed</td></tr>
+          <tr><td>TF-IDF + Naive Bayes</td><td>Baseline</td><td>0.718</td><td>0.495</td><td>Multinomial NB, sublinear TF</td></tr>
+          <tr><td>TF-IDF + n-grams + LogReg (CW)</td><td>Improved</td><td>0.893</td><td>0.857</td><td>1-2 grams, class-weighted, min_df=2</td></tr>
+          <tr><td>TF-IDF + chi2 + tuned LogReg</td><td>Improved · best</td><td>0.899</td><td>0.864</td><td>1-3 grams, chi2 (20k), C=2.0, CW</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ API & TOOLS ============ -->
+<section class="view" id="view-api">
+  <h2 class="sec">⚙️ API & Tools</h2>
+  <p class="muted">Batch classify, manage custom labels, switch models, view usage stats and history — the enhanced and experience layers in one place.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">🔁 Batch Processing</h3>
+      <label class="lbl">One text per line</label>
+      <textarea id="aBatch" rows="5" placeholder="I love this!&#10;I am so angry right now.&#10;That scared me."></textarea>
+      <div class="flex" style="margin-top:10px">
+        <button class="btn sm" onclick="API.batchRun()">Classify All</button>
+        <button class="btn ghost sm" onclick="API.batchExport('json')">⬇ JSON</button>
+        <button class="btn ghost sm" onclick="API.batchExport('csv')">⬇ CSV</button>
+      </div>
+      <div class="tbl-wrap" style="margin-top:12px"><table id="aBatchTbl"><thead><tr><th>#</th><th>Text</th><th>Emotion</th><th>Conf.</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">🏷 Custom Label Library</h3>
+      <p class="note">Add custom keywords to extend a built-in emotion. (e.g. add "hangry" → Anger.)</p>
+      <div class="flex">
+        <select id="aCustomLabelEmo" class="model-sel" style="max-width:140px">
+          <option value="sadness">Sadness</option><option value="joy">Joy</option><option value="love">Love</option>
+          <option value="anger">Anger</option><option value="fear">Fear</option><option value="surprise">Surprise</option>
+        </select>
+        <input type="text" id="aCustomLabelWord" placeholder="keyword" style="max-width:160px">
+        <button class="btn sm" onclick="API.addCustom()">Add</button>
+      </div>
+      <div class="chips" id="aCustomList" style="margin-top:12px"></div>
+      <hr class="dotline">
+      <h3 class="sub">🧪 Model Selector</h3>
+      <div class="flex">
+        <select id="aModelSel" class="model-sel" onchange="API.setModel(this.value)">
+          <option value="baseline-bow">BoW + LogReg (baseline)</option>
+          <option value="baseline-nb">TF-IDF + Naive Bayes (baseline)</option>
+          <option value="improved">TF-IDF + n-grams + CW LogReg (improved)</option>
+          <option value="improved-tuned" selected>TF-IDF + chi2 tuned LogReg (improved · best)</option>
+        </select>
+      </div>
+      <div class="note" id="aModelNote"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">📈 Usage Statistics</h3>
+      <div class="grid3" id="aStats"></div>
+      <h3 class="sub">🔥 Hot Words (this session)</h3>
+      <div class="chips" id="aHot"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">🕐 History & Comparison</h3>
+      <div id="aHistory"></div>
+      <div class="flex" style="margin-top:8px">
+        <button class="btn ghost sm" onclick="API.compareLast()">Compare last two</button>
+        <button class="btn ghost sm" onclick="API.clearHistory()">Clear</button>
+      </div>
+      <div id="aCompare" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 class="sub" style="margin-top:0">🔌 Programmatic API</h3>
+    <p class="muted">A global JS API is exposed for third-party / automation calls:</p>
+    <pre class="api-pre">// Classify one text
+const r = EmoAPI.classify("I'm thrilled!");
+// => {label:"joy", id:1, confidence:0.91, scores:{sadness:0.01, joy:0.91, ...}}
+
+// Batch classify
+const rs = EmoAPI.classifyBatch(["I love you", "I'm furious"]);
+
+// Switch model
+EmoAPI.setModel("bert");
+EmoAPI.getModel();        // "bert"
+EmoAPI.getLabels();       // ["sadness","joy","love","anger","fear","surprise"]</pre>
+    <p class="note">Open the browser console and try <span class="kbd">EmoAPI.classify("what a wonderful day")</span>.</p>
+  </div>
+</section>
+
+</main>
+
+<!-- ============ MUSIC PLAYER ============ -->
+<div class="music-box">
+  <span class="pulse" id="mPulse"></span>
+  <select id="mThemeSel" class="model-sel" onchange="Music.setTheme(this.value)">
+    <option value="calm">Calm</option>
+    <option value="joyful">Joyful</option>
+    <option value="mysterious">Mysterious</option>
+    <option value="energetic">Energetic</option>
+  </select>
+  <button class="icon-btn" id="mToggle" onclick="Music.toggle()" title="Play/Pause">▶</button>
+</div>
+
+<script>
+/* ========================================================================
+   EmoLens — single-file emotion classifier
+   (all logic client-side; no external dependencies)
+   ======================================================================== */
+
+/* ---------- EMOTION META ---------- */
+const EMOTIONS = ["sadness","joy","love","anger","fear","surprise"];
+const EMODATA = {
+  sadness:{id:0,emoji:"😢",cn:"悲伤",cls:"e-sad",bg:"bg-sad",color:"#5b8def"},
+  joy:    {id:1,emoji:"😄",cn:"喜悦",cls:"e-joy",bg:"bg-joy",color:"#ffd24a"},
+  love:   {id:2,emoji:"❤️",cn:"爱",cls:"e-love",bg:"bg-love",color:"#ff5ca8"},
+  anger:  {id:3,emoji:"😠",cn:"愤怒",cls:"e-ang",bg:"bg-ang",color:"#ff5c5c"},
+  fear:   {id:4,emoji:"😨",cn:"恐惧",cls:"e-fea",bg:"bg-fea",color:"#9b6bff"},
+  surprise:{id:5,emoji:"😲",cn:"惊讶",cls:"e-sur",bg:"bg-sur",color:"#3ad29f"}
+};
+function emoLabel(e,lang){ return lang==="zh"?EMODATA[e].cn:e.charAt(0).toUpperCase()+e.slice(1); }
+
+/* ---------- EMOTION LEXICON (EN + ZH) ---------- */
+const LEXICON = {
+  sadness:["sad","sadness","unhappy","depressed","depression","sorrow","sorrowful","grief","grieving",
+    "miserable","down","blue","lonely","loneliness","alone","heartbroken","heartbreak","cry","crying",
+    "cried","tears","tearful","hopeless","despair","desperate","mourn","mourning","loss","lost","miss",
+    "missing","disappointed","disappointment","regret","regretful","empty","emptiness","hurt","hurts",
+    "painful","pain","ache","suffering","suffer","gloomy","melancholy","somber","woe","woeful","devastated",
+    "shattered","broken","defeated","worthless","numb","bleak","desolate","tragedy","tragic","sob","sobbing",
+    "sobbed","anguish","agony","misery","heartache","saddened","depressing","worse","worst","tired","upset",
+    "ignore","ignored","ignoring","homesick",
+    "悲伤","难过","伤心","心痛","痛苦","痛苦","失望","绝望","孤独","寂寞","哭","泪","忧郁","低落","沮丧","哀伤","悲哀","心碎","遗憾","后悔","空虚","无助","凄凉","悲"],
+  joy:["happy","happiness","joy","joyful","joyous","glad","gladly","delighted","delight","delightful",
+    "excited","exciting","excitement","thrilled","thrill","cheerful","cheer","cheering","elated","ecstatic",
+    "wonderful","wonderfully","great","greatness","awesome","amazing","fantastic","fabulous","fun","funny",
+    "enjoy","enjoying","enjoyed","pleasure","pleasant","pleasing","pleased","smile","smiling","smiled",
+    "laugh","laughing","laughed","celebrate","celebration","bright","sunny","good","best","better","win",
+    "winning","won","success","successful","succeed","proud","glory","glorious","blessed","blessing","content",
+    "contented","satisfied","satisfaction","yay","woohoo","haha","lol","rejoice","rejoicing","upbeat","merry",
+    "lovely","grateful","gratitude","thankful","overjoyed","jolly","jovial","glee","gleeful","gleefully",
+    "bliss","blissful","euphoria","euphoric","stoked","hyped","vibrant","lively","radiant","beaming",
+    "grinning","giggling","giggled","chuckle","chuckling","appreciate","appreciated","sunshine","rainbow",
+    "paradise","heavenly","perfect","perfectly","perfection","hooray","hurray","yippee","woot",
+    "开心","快乐","高兴","喜悦","愉快","欢乐","欢喜","幸福","兴奋","激动","笑","美好","棒","赞","爽","嗨","乐","欣喜","满足","骄傲","得意"],
+  love:["love","loved","loving","loves","adore","adore","adored","adoration","affection","affectionate",
+    "care","caring","cared","cherish","cherished","fond","fondness","tender","tenderly","tenderness",
+    "romantic","romance","heart","heartfelt","sweetheart","darling","dear","beloved","hug","hugs","hugging",
+    "kiss","kisses","kissing","embrace","warm","warmth","devotion","devoted","passion","passionate","admir",
+    "precious","treasure","treasured","valentine","crush","smitten","enamored","darling","sweet","honey",
+    "infatuated","infatuation","soulmate","cuddle","cuddling","cuddled","snuggle","heartwarming","warmly",
+    "dating","girlfriend","boyfriend","husband","wife","married","marriage","engaged","fiance","fiancee",
+    "亲爱的","宝贝","心肝","甜蜜","温柔","深情","疼爱","爱护","拥抱","亲亲","爱意","恋爱","浪漫","钟情","倾心","珍惜","眷恋"],
+  anger:["angry","anger","furious","fury","mad","maddening","irritated","irritating","irritation",
+    "annoyed","annoying","annoy","frustrated","frustrating","frustration","rage","enraged","outrage",
+    "outraged","resent","resentment","bitter","bitterly","hostile","hostility","hate","hated","hatred",
+    "disgust","disgusting","disgusted","irritate","infuriate","infuriating","provoked","provoking","fed up",
+    "pissed","damn","crappy","sick of","tired of","swear","swearing","hostile","aggressive","aggression",
+    "vented","venting","offended","offensive","displeased","displeasing","grumpy","cranky","livid","incensed",
+    "hating","hates","despise","despised","detest","detested","abhorrent","scorn","contempt","spite","spiteful",
+    "wrath","fuming","fumed","seething","boiling","tantrum","vexed","irate","exasperated","exasperation",
+    "betrayed","betrayal","cheated","unfair","unfairness","injustice","ugh","grr","hmph",
+    "愤怒","生气","气愤","恼火","恼怒","暴怒","发火","讨厌","憎恨","怨恨","烦躁","气愤","抓狂","火大","气死","怒","愤","恼"],
+  fear:["afraid","fear","fearful","scared","scary","scare","scared","frightened","frighten","frightening",
+    "terrified","terrify","terrifying","terror","horror","horrified","horrifying","panic","panicking",
+    "panicked","anxious","anxiety","anxiously","worry","worried","worrying","worries","nervous","nervously",
+    "dread","dreaded","dreading","uneasy","unease","apprehensive","apprehension","tremble","trembling",
+    "shake","shaking","shook","phobia","nightmare","nightmares","threat","threatening","threatened",
+    "danger","dangerous","alarmed","alarm","startled","startle","intimidated","intimidate","coward","doom",
+    "froze","frozen","petrified","paranoid","paranoia","jumpy","restless","tense","tension","shiver",
+    "shivering","shivered","shudder","shuddered","creepy","creeped","spooky","eerie","haunted","timid",
+    "cowardly","daunting","menacing","dreadfully",
+    "害怕","恐惧","害怕","怕","惧怕","畏惧","惊恐","恐慌","焦虑","担心","担忧","紧张","不安","惊吓","吓","颤抖","噩梦","威胁","危险","畏","惶恐"],
+  surprise:["surprise","surprised","surprising","surprises","astonished","astonish","astonishing",
+    "amazed","amaze","amazing","shock","shocked","shocking","stunned","stun","stunning","unexpected",
+    "unexpectedly","sudden","suddenly","wow","whoa","incredible","incredibly","unbelievable","unbelievably",
+    "remarkable","remarkably","wow","gasp","gasped","startled","startle","startling","whaat","wait what",
+    "no way","out of nowhere","caught off guard","flabbergasted","dumbfounded","taken aback","mind blown",
+    "astonishment","amazement","bewildered","bewilderment","baffled","baffling","perplexed","perplexing",
+    "speechless","awestruck","awe","gobsmacked","thunderstruck","omg","jeez","geez","gosh","huh","unreal","bizarre",
+    "惊讶","吃惊","惊奇","意外","没想到","想不到","震惊","惊讶","想不到","哇","咦","突然","出乎意料","愣","骇然","诧异"]
+};
+
+/* negation words flip the polarity toward opposite-emotion handling */
+const NEGATORS = new Set(["not","no","never","n't","without","hardly","barely","不","没","无","非","别","莫","勿","未"]);
+/* intensifiers boost weight */
+const INTENSIFIERS = {"very":1.6,"really":1.5,"so":1.4,"extremely":1.8,"incredibly":1.7,"super":1.5,
+  "totally":1.4,"absolutely":1.7,"quite":1.2,"truly":1.5,"太":1.5,"很":1.3,"非常":1.7,"特别":1.5,"超级":1.5,"极其":1.8,"真":1.4,"好":1.2};
+
+/* ---------- TOKENIZER ---------- */
+function tokenize(text){
+  if(!text) return [];
+  const lower = text.toLowerCase();
+  // English words
+  const en = lower.match(/[a-z']+/g) || [];
+  // Chinese characters (group consecutive CJK)
+  const zh = text.match(/[\u4e00-\u9fff]+/g) || [];
+  // For ZH we also try 2-char and 1-char sliding tokens for lexicon matching
+  const zhTokens = [];
+  zh.forEach(seg=>{
+    for(let i=0;i<seg.length;i++){
+      zhTokens.push(seg[i]); // single char
+      if(i<seg.length-1) zhTokens.push(seg[i]+seg[i+1]); // bigram
+    }
+  });
+  return [...en, ...zhTokens];
+}
+
+/* ---------- CLASSIFIER CORE ---------- */
+/* rawScores: returns map emotion->score (unscaled) given tokens & model */
+function rawScores(tokens, model){
+  const scores = {}; EMOTIONS.forEach(e=>scores[e]=0);
+  if(!tokens.length) return scores;
+  // build quick lookup with weights; longer ZH phrases weighted more
+  const modelParams = MODEL_PARAMS[model] || MODEL_PARAMS.improved;
+  let negActive = false; let negBoost = 1;
+  for(let i=0;i<tokens.length;i++){
+    const t = tokens[i];
+    if(INTENSIFIERS[t]){ negBoost *= INTENSIFIERS[t]; continue; }
+    if(NEGATORS.has(t)){ negActive = true; continue; }
+    let matched = false;
+    for(const e of EMOTIONS){
+      const wset = Lex.effective(e); // includes custom additions
+      if(wset.has(t)){
+        matched = true;
+        let w = (t.length>1?1.0:0.6); // bigrams/words heavier than 1 char
+        w *= negBoost; negBoost = 1;
+        if(negActive){ w *= modelParams.negWeight; negActive=false; }
+        w *= modelParams.baseWeight;
+        // BERT-like: less aggressive lexicon, smoother; baseline bow: pure counts
+        scores[e] += w;
+      }
+    }
+    if(!matched){ negBoost = 1; }
+  }
+  // apply model-specific smoothing / bias
+  EMOTIONS.forEach(e=>{
+    scores[e] = scores[e] * modelParams.scale + modelParams.prior[e];
+    if(scores[e]<0) scores[e]=0;
+  });
+  return scores;
+}
+function softmax(scores){
+  const vals = EMOTIONS.map(e=>scores[e]);
+  const mx = Math.max(...vals);
+  const exps = vals.map(v=>Math.exp((v-mx)*2.2));
+  const sum = exps.reduce((a,b)=>a+b,0)||1;
+  const out = {};
+  EMOTIONS.forEach((e,i)=> out[e] = exps[i]/sum);
+  return out;
+}
+function classify(text, model){
+  model = model || State.model;
+  const tokens = tokenize(text);
+  const raw = rawScores(tokens, model);
+  const probs = softmax(raw);
+  let best="sadness", bestP=-1;
+  EMOTIONS.forEach(e=>{ if(probs[e]>bestP){bestP=probs[e];best=e;} });
+  const total = EMOTIONS.reduce((a,e)=>a+raw[e],0);
+  // confidence: blend softmax top prob with raw share so non-trivial text gets meaningful %
+  const rawShare = total>0 ? raw[best]/total : 0;
+  const confidence = total>0 ? Math.round((0.55*bestP + 0.45*rawShare)*100) : 0;
+  return {label:best, id:EMODATA[best].id, confidence, scores:probs, raw, tokens, model};
+}
+
+/* ---------- BACKEND (Flask) BRIDGE ----------
+   When served by app.py, POST /api/predict returns a real sklearn prediction.
+   We probe once at load; if unavailable we fall back to the in-browser lexicon
+   classifier (classify()) so the page still works as a static file. */
+const Backend = {
+  available: null, // null = unknown, true/false after probe
+  async probe(){
+    if(this.available !== null) return this.available;
+    try{
+      const r = await fetch("/api/models", {method:"GET"});
+      this.available = r.ok;
+    }catch(e){ this.available = false; }
+    return this.available;
+  },
+  async predict(text, model){
+    const r = await fetch("/api/predict", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text, model: model || State.model})
+    });
+    if(!r.ok) throw new Error("predict failed");
+    const d = await r.json();
+    return {label:d.label, id:d.id, confidence:d.confidence, scores:d.scores,
+            model:d.model, tokens:tokenize(text), raw:{}, remote:true};
+  },
+  async predictBatch(texts, model){
+    const r = await fetch("/api/predict_batch", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({texts, model: model || State.model})
+    });
+    if(!r.ok) throw new Error("batch failed");
+    const d = await r.json();
+    return d.results.map((x,i)=>({...x, text:texts[i], tokens:tokenize(texts[i]), raw:{}, remote:true}));
+  }
+};
+/* unified async classifier: backend if available, else local */
+async function classifyAsync(text, model){
+  if(await Backend.probe()){
+    try{ return await Backend.predict(text, model); }
+    catch(e){ /* fall through */ }
+  }
+  return classify(text, model);
+}
+
+/* ---------- MODEL PARAMETERS ---------- */
+/* Note: when the Flask backend is running, real sklearn predictions are used
+   (see EmoAPI.classify). These params drive the offline in-browser fallback. */
+const MODEL_PARAMS = {
+  "baseline-bow":{baseWeight:1.0,scale:1.0,negWeight:0.3,prior:{},_name:"BoW + LogReg (baseline)"},
+  "baseline-nb": {baseWeight:0.9,scale:1.1,negWeight:0.4,prior:{sadness:.05},_name:"TF-IDF + Naive Bayes (baseline)"},
+  "improved":    {baseWeight:1.2,scale:1.0,negWeight:0.15,prior:{},_name:"TF-IDF + n-grams + CW LogReg (improved)"},
+  "improved-tuned":{baseWeight:1.25,scale:1.0,negWeight:0.13,prior:{},_name:"TF-IDF + chi2 tuned LogReg (improved · best)"}
+};
+for(const k in MODEL_PARAMS){
+  MODEL_PARAMS[k].prior = MODEL_PARAMS[k].prior || {};
+  EMOTIONS.forEach(e=>{ if(!(e in MODEL_PARAMS[k].prior)) MODEL_PARAMS[k].prior[e]=0; });
+}
+
+/* ---------- LEXICON WITH CUSTOM ADDITIONS ---------- */
+const Lex = {
+  custom:{}, // emotion -> Set
+  effective(e){
+    const base = LEXICON[e] || [];
+    const extra = this.custom[e] || [];
+    return new Set([...base, ...extra]);
+  },
+  add(e,word){ word=word.toLowerCase().trim(); if(!word) return; if(!this.custom[e]) this.custom[e]=[]; this.custom[e].push(word); },
+  list(){ const out=[]; for(const e in this.custom) this.custom[e].forEach(w=>out.push({e,w})); return out; },
+  remove(e,word){ if(this.custom[e]) this.custom[e]=this.custom[e].filter(w=>w!==word); }
+};
+
+/* ---------- STATE ---------- */
+const State = {
+  model:"improved-tuned",
+  lang:"en",
+  history:[],
+  usage:{calls:0, hotWords:{}},
+  bestGame:0
+};
+
+/* ---------- UI HELPERS ---------- */
+function $(id){return document.getElementById(id);}
+function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),1800); }
+function nav(v){
+  document.querySelectorAll(".view").forEach(s=>s.classList.remove("active"));
+  $("view-"+v).classList.add("active");
+  document.querySelectorAll("#navTabs button").forEach(b=>b.classList.toggle("active", b.dataset.v===v));
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function download(name, content, type){
+  const blob=new Blob([content],{type:type||"text/plain"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a"); a.href=url; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function trackUsage(text, res){
+  State.usage.calls++;
+  res.tokens.forEach(t=>{
+    if(t.length<2) return;
+    State.usage.hotWords[t]=(State.usage.hotWords[t]||0)+1;
+  });
+  State.history.unshift({t:new Date().toLocaleTimeString(), text, label:res.label, confidence:res.confidence, model:res.model});
+  if(State.history.length>20) State.history.pop();
+}
+
+/* ---------- CONCLUSION GENERATOR ---------- */
+const CONCLUSIONS = {
+  en:{
+    sadness:["This text expresses sorrow or low spirits.","A sense of loss or disappointment comes through.","The wording conveys a down, heavy mood.","Pain and regret are the dominant tone."],
+    joy:["This text radiates happiness and positivity.","An upbeat, cheerful feeling is clear.","Excitement and delight dominate the sentence.","A warm, feel-good tone is detected."],
+    love:["Affection and caring lead the emotion here.","The sentence is full of warmth and adoration.","Romantic or tender feelings are strongest.","Devotion and fondness come through clearly."],
+    anger:["Frustration and hostility are the main tone.","Irritation or rage is strongly expressed.","The wording carries a confrontational charge.","Bitterness and displeasure dominate."],
+    fear:["Anxiety and worry dominate this text.","A sense of dread or nervousness is present.","The sentence conveys alarm or unease.","Panic and apprehension come through."],
+    surprise:["The text conveys astonishment or shock.","Something unexpected is being reacted to.","Disbelief and amazement lead the tone.","A sudden, startling feeling is detected."]
+  },
+  zh:{
+    sadness:["这句话表达了悲伤或低落的情绪。","字里行间透出失落与遗憾。","整体情绪沉重、压抑。","痛苦与悔意是主调。"],
+    joy:["这句话洋溢着快乐与积极。","语气明快、欢愉。","兴奋与喜悦占据主导。","整体给人以温暖愉悦之感。"],
+    love:["这句话充满关爱与温情。","爱意与倾慕最为突出。","浪漫与柔软的情感最强。","深情与眷恋清晰可感。"],
+    anger:["愤怒与敌意是主要基调。","烦躁或暴怒表达强烈。","用词带有对抗色彩。","不满与怨气占据主导。"],
+    fear:["焦虑与担忧主导着这句话。","带有恐惧或紧张的氛围。","句子传递出惊慌与不安。","恐慌与忧虑清晰可感。"],
+    surprise:["这句话传达了惊讶与震惊。","在反应某件出乎意料的事。","难以置信与惊叹是主调。","带有突然、意外之感。"]
+  }
+};
+function conclusion(label, lang){
+  const arr = CONCLUSIONS[lang||State.lang][label];
+  // deterministic-ish pick by hash of label for stability
+  return arr[ Math.abs(hashStr(label)) % arr.length ];
+}
+function hashStr(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h;}
+
+/* ---------- SENTENCE VIEW ---------- */
+const S = {
+  debounceT:null,
+  bind(){
+    const ta=$("sInput");
+    ta.addEventListener("input",()=>{
+      clearTimeout(this.debounceT);
+      this.debounceT=setTimeout(()=>this.preview(),180);
+    });
+  },
+  preview(){
+    const t=$("sInput").value.trim();
+    const p=$("sPreview");
+    if(!t){ p.textContent=""; return; }
+    const r=classify(t);
+    p.innerHTML = `<span class="muted">live preview:</span> <span class="${EMODATA[r.label].cls}">${EMODATA[r.label].emoji} ${emoLabel(r.label,State.lang)}</span> · ${r.confidence}%`;
+  },
+  run(){
+    const t=$("sInput").value.trim();
+    if(!t){ toast("Please enter some text first."); return; }
+    $("sResult").style.display="block";
+    $("sEmoji").textContent="⏳"; $("sLabel").textContent="…";
+    $("sConfText").textContent="analyzing…";
+    classifyAsync(t).then(r=>{
+      trackUsage(t,r);
+      this.render(r);
+      API.refreshStats();
+    });
+  },
+  render(r){
+    $("sResult").style.display="block";
+    $("sEmoji").textContent = EMODATA[r.label].emoji;
+    $("sLabel").innerHTML = `<span class="${EMODATA[r.label].cls}">${emoLabel(r.label,State.lang)}</span>`;
+    $("sSubLabel").textContent = `ID ${r.id} · confidence`;
+    $("sConfFill").style.width = r.confidence+"%";
+    const modelName = (MODEL_PARAMS[r.model]&&MODEL_PARAMS[r.model]._name) || r.model;
+    $("sConfText").textContent = r.confidence+"% confidence  ·  model: "+modelName + (r.remote?" 🟢 live":" (offline)");
+    const wrap=$("sScores"); wrap.innerHTML="";
+    EMOTIONS.forEach(e=>{
+      const pct=Math.round(r.scores[e]*100);
+      const row=document.createElement("div"); row.className="scorebar";
+      row.innerHTML=`<span class="lab ${EMODATA[e].cls}">${EMODATA[e].emoji} ${emoLabel(e,State.lang)}</span>
+        <span class="track"><span class="fill ${EMODATA[e].bg}" style="width:${pct}%"></span></span>
+        <span class="pct">${pct}%</span>`;
+      wrap.appendChild(row);
+    });
+    $("sConclusion").textContent = conclusion(r.label,State.lang);
+    $("sModelBadge").textContent = "model: "+r.model;
+  },
+  loadSample(){
+    const samples=[
+      "I'm so proud of you, this is wonderful!",
+      "I can't believe you did that to me, I'm furious.",
+      "She held his hand and whispered I love you.",
+      "The shadows in the hallway terrified me.",
+      "We lost the game and I just want to cry.",
+      "Wait, you actually won the lottery?! No way!"
+    ];
+    $("sInput").value=samples[Math.floor(Math.random()*samples.length)];
+    this.preview(); this.run();
+  },
+  clear(){ $("sInput").value=""; $("sPreview").textContent=""; $("sResult").style.display="none"; },
+  exportJSON(){
+    const t=$("sInput").value.trim();
+    if(!t){toast("Nothing to export.");return;}
+    const r=classify(t);
+    download("sentence.json", JSON.stringify({text:t,model:r.model,label:r.label,id:r.id,confidence:r.confidence,scores:r.scores},null,2),"application/json");
+  },
+  exportCSV(){
+    const t=$("sInput").value.trim();
+    if(!t){toast("Nothing to export.");return;}
+    const r=classify(t);
+    const head=["text","model","label","id","confidence",...EMOTIONS.map(e=>"score_"+e)];
+    const row=[JSON.stringify(t),r.model,r.label,r.id,r.confidence,...EMOTIONS.map(e=>r.scores[e].toFixed(4))];
+    download("sentence.csv", head.join(",")+"\n"+row.join(","),"text/csv");
+  }
+};
+
+/* ---------- DOCUMENT VIEW ---------- */
+const D = {
+  run(){
+    const txt=$("dInput").value.trim();
+    if(!txt){toast("Paste or upload a document first.");return;}
+    const sents=this.splitSentences(txt);
+    $("dEmpty").style.display="none";
+    $("dOverview").style.display="block";
+    $("dOverall").textContent="Analyzing "+sents.length+" sentence(s)…";
+    Promise.all(sents.map(s=>classifyAsync(s))).then(rs=>{
+      const results=rs.map((r,i)=>({text:sents[i],...r}));
+      this.render(results);
+    });
+  },
+  splitSentences(txt){
+    // handle EN (. ? !) and ZH (。！？) terminators; keep non-empty
+    const parts = txt.split(/(?<=[.!?。！？])\s+|\n+/).map(s=>s.trim()).filter(s=>s.length>0);
+    // also split very long runs lacking punctuation
+    const out=[];
+    parts.forEach(p=>{
+      if(p.length>240){ // chunk by commas
+        const sub=p.split(/[,，;；]+/).map(s=>s.trim()).filter(Boolean);
+        out.push(...(sub.length?sub:[p]));
+      } else out.push(p);
+    });
+    return out.length?out:[txt.trim()];
+  },
+  render(results){
+    $("dEmpty").style.display="none";
+    $("dOverview").style.display="block";
+    // pie + legend
+    const dist={}; EMOTIONS.forEach(e=>dist[e]=0);
+    results.forEach(r=>dist[r.label]++);
+    this.drawPie(dist, results.length);
+    // word cloud
+    this.drawCloud(results);
+    // table
+    const tb=$("dTable").querySelector("tbody"); tb.innerHTML="";
+    results.forEach((r,i)=>{
+      const tr=document.createElement("tr");
+      tr.innerHTML=`<td>${i+1}</td><td>${this.escape(r.text)}</td>
+        <td><span class="pill ${EMODATA[r.label].bg}">${EMODATA[r.label].emoji} ${emoLabel(r.label,State.lang)}</span></td>
+        <td>${r.confidence}%</td>
+        <td class="muted">${conclusion(r.label,State.lang)}</td>`;
+      tb.appendChild(tr);
+    });
+    // overall conclusion
+    const sorted=Object.entries(dist).sort((a,b)=>b[1]-a[1]);
+    const top=sorted[0][0];
+    const lang=State.lang;
+    const overall = lang==="zh"
+      ? `共分析 ${results.length} 句。主导情绪为「${emoLabel(top,'zh')}」(${dist[top]} 句，占 ${Math.round(dist[top]/results.length*100)}%)，其次为「${emoLabel(sorted[1][0],'zh')}」(${dist[sorted[1][0]]} 句)。整体文档${CONCLUSIONS.zh[top][0]}`
+      : `Analyzed ${results.length} sentence(s). The dominant emotion is ${emoLabel(top,'en')} (${dist[top]} sentence(s), ${Math.round(dist[top]/results.length*100)}%), followed by ${emoLabel(sorted[1][0],'en')} (${dist[sorted[1][0]]}). ${CONCLUSIONS.en[top][0]}`;
+    $("dOverall").textContent=overall;
+    // track usage once per doc
+    trackUsage(results.map(r=>r.text).join(" "), {label:top, tokens:results.flatMap(r=>r.tokens).slice(0,200), model:State.model, confidence:0});
+    API.refreshStats();
+  },
+  drawPie(dist,total){
+    const cv=$("dPie"), ctx=cv.getContext("2d");
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const cx=cv.width/2, cy=cv.height/2, R=Math.min(cx,cy)-12, r=R*0.55;
+    let a=-Math.PI/2;
+    EMOTIONS.forEach(e=>{
+      const v=dist[e]; if(v===0) return;
+      const ang=(v/total)*Math.PI*2;
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,R,a,a+ang); ctx.closePath();
+      ctx.fillStyle=EMODATA[e].color; ctx.fill();
+      a+=ang;
+    });
+    // donut hole
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=getCss("--card"); ctx.fill();
+    ctx.fillStyle=getCss("--txt"); ctx.font="bold 20px sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.fillText(total, cx, cy-6);
+    ctx.font="11px sans-serif"; ctx.fillStyle=getCss("--muted");
+    ctx.fillText("sentences", cx, cy+12);
+    // legend
+    const lg=$("dLegend"); lg.innerHTML="";
+    EMOTIONS.forEach(e=>{
+      const pct=total?Math.round(dist[e]/total*100):0;
+      lg.insertAdjacentHTML("beforeend",`<span><i class="${EMODATA[e].bg}"></i>${emoLabel(e,State.lang)} ${dist[e]} (${pct}%)</span>`);
+    });
+  },
+  drawCloud(results){
+    const wc=$("dCloud"); wc.innerHTML="";
+    // aggregate token counts across the whole document
+    const counts={};
+    results.forEach(r=>{
+      r.tokens.forEach(tok=>{
+        if(tok.length<2) return;
+        counts[tok]=(counts[tok]||0)+1;
+      });
+    });
+    // colour each word by its OWN emotion (strongest lexicon match via
+    // rawScores), not by the label of the sentence it first appeared in —
+    // so every emotion present in the text shows up with its colour
+    const tokEmo={};
+    Object.keys(counts).forEach(tok=>{
+      const sc=rawScores([tok],State.model);
+      let best=null,bestS=0;
+      EMOTIONS.forEach(e=>{
+        if(Lex.effective(e).has(tok)&&sc[e]>bestS){best=e;bestS=sc[e];}
+      });
+      if(!best){ // token sits in a lexicon but scored 0 — take first match
+        EMOTIONS.some(e=>{ if(Lex.effective(e).has(tok)){best=e;return true;} return false; });
+      }
+      if(best) tokEmo[tok]=best;
+    });
+    const entries=Object.keys(counts).filter(t=>tokEmo[t])
+      .map(t=>[t,{w:counts[t],e:tokEmo[t]}])
+      .sort((a,b)=>b[1].w-a[1].w).slice(0,40);
+    if(!entries.length){ wc.innerHTML='<div class="muted" style="text-align:center;padding-top:120px">No emotion keywords found.</div>'; return; }
+    const maxW=entries[0][1].w;
+    entries.forEach(([tok,d])=>{
+      const size=12+ (d.w/maxW)*30;
+      const el=document.createElement("span");
+      el.textContent=tok;
+      el.style.cssText=`position:absolute;font-size:${size}px;font-weight:700;color:${EMODATA[d.e].color};opacity:.85;cursor:default;`;
+      // random placement
+      el.style.left=(5+Math.random()*80)+"%";
+      el.style.top=(5+Math.random()*80)+"%";
+      el.style.transform="translate(-50%,-50%) rotate("+(Math.random()*30-15)+"deg)";
+      el.title=emoLabel(d.e,State.lang);
+      wc.appendChild(el);
+    });
+  },
+  escape(s){return s.replace(/[<>&]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]));},
+  upload(ev){
+    const f=ev.target.files[0]; if(!f) return;
+    const rd=new FileReader();
+    rd.onload=()=>{ $("dInput").value=rd.result; toast("Loaded "+f.name); };
+    rd.readAsText(f);
+  },
+  loadSample(){
+    $("dInput").value="I woke up to the most beautiful sunrise today, and I just felt so happy. Then I read the news and my heart sank — another tragedy, and I couldn't hold back my tears. My friend called to check on me, and her warm voice reminded me how much I love her. But later, a reckless driver almost hit me on the way home, and I was shaking with fear and rage. Just when I thought the day was ruined, I opened my door and saw a surprise party — I was completely stunned!";
+    this.run();
+  },
+  clear(){ $("dInput").value=""; $("dOverview").style.display="none"; $("dEmpty").style.display="block"; },
+  exportJSON(){
+    const txt=$("dInput").value.trim(); if(!txt){toast("Nothing to export.");return;}
+    const sents=this.splitSentences(txt);
+    const data=sents.map(s=>{const r=classify(s); return {sentence:s,label:r.label,id:r.id,confidence:r.confidence,conclusion:conclusion(r.label,State.lang),scores:r.scores};});
+    download("document.json",JSON.stringify({count:data.length,sentences:data},null,2),"application/json");
+  },
+  exportCSV(){
+    const txt=$("dInput").value.trim(); if(!txt){toast("Nothing to export.");return;}
+    const sents=this.splitSentences(txt);
+    const head=["#","sentence","label","id","confidence","conclusion"];
+    const rows=sents.map((s,i)=>{const r=classify(s); return [i+1,JSON.stringify(s),r.label,r.id,r.confidence,JSON.stringify(conclusion(r.label,State.lang))];});
+    download("document.csv",head.join(",")+"\n"+rows.map(r=>r.join(",")).join("\n"),"text/csv");
+  }
+};
+function getCss(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()||"#fff";}
+
+/* ---------- EMOJI GAME ---------- */
+const G = {
+  score:0, round:1, best:0, streak:0, target:"joy",
+  init(){ this.next(); },
+  next(){
+    this.target = EMOTIONS[Math.floor(Math.random()*EMOTIONS.length)];
+    $("gEmoji").textContent = EMODATA[this.target].emoji;
+    $("gTarget").innerHTML = `Target: <b class="${EMODATA[this.target].cls}">${emoLabel(this.target,State.lang)}</b>`;
+    $("gInput").value=""; $("gResult").style.display="none";
+    $("gRound").textContent=this.round;
+  },
+  check(){
+    const t=$("gInput").value.trim();
+    if(!t){toast("Type a sentence first.");return;}
+    classifyAsync(t).then(r=>{
+      // match % = probability mass on target emotion, scaled
+      const targetP = r.scores[this.target];
+      const matchPct = Math.round(targetP*100);
+      // bonus if it's the top label
+      const isTop = r.label===this.target;
+      const finalPct = Math.min(100, matchPct + (isTop?10:0));
+      this.render(r, finalPct);
+      // scoring
+      if(finalPct>=70){
+        this.score += Math.round(finalPct/10);
+        this.streak++;
+        Fireworks.burst();
+        toast("🎆 Great match! +"+Math.round(finalPct/10));
+      } else {
+        this.streak=0;
+      }
+      if(finalPct>this.best) this.best=finalPct;
+      $("gScore").textContent=this.score;
+      $("gBest").textContent=this.best+"%";
+      $("gStreak").textContent=this.streak;
+      this.round++;
+      trackUsage(t,r); API.refreshStats();
+    });
+  },
+  render(r,pct){
+    $("gResult").style.display="block";
+    const ring=$("gRing"), txt=$("gRingTxt");
+    const circ=2*Math.PI*52;
+    ring.setAttribute("stroke-dasharray",circ);
+    ring.setAttribute("stroke-dashoffset", circ*(1-pct/100));
+    ring.setAttribute("stroke", pct>=70?getCss("--ok"):(pct>=40?getCss("--warn"):getCss("--bad")));
+    txt.textContent=pct+"%";
+    txt.setAttribute("fill", pct>=70?getCss("--ok"):(pct>=40?getCss("--warn"):getCss("--bad")));
+    $("gEmotion").innerHTML=`<span class="${EMODATA[r.label].cls}">${EMODATA[r.label].emoji} ${emoLabel(r.label,State.lang)}</span> (${r.confidence}%)`;
+    let fb=State.lang==="zh"?"":"";
+    if(State.lang==="zh"){
+      fb = pct>=70?`太棒了！你的句子精准表达了「${emoLabel(this.target,'zh')}」。`:
+           pct>=40?`还行，但更偏向「${emoLabel(r.label,'zh')}」。试着更直接些。`:
+           `不太匹配，识别为「${emoLabel(r.label,'zh')}」。再想想${emoLabel(this.target,'zh')}的表达。`;
+    } else {
+      fb = pct>=70?`Great! Your sentence clearly conveys ${emoLabel(this.target,'en')}.`:
+           pct>=40?`Decent, but it reads more like ${emoLabel(r.label,'en')}. Be more direct.`:
+           `Not quite — detected as ${emoLabel(r.label,'en')}. Think about ${emoLabel(this.target,'en')} phrasing.`;
+    }
+    $("gFeedback").textContent=fb;
+  }
+};
+
+/* ---------- GUESS TEST ---------- */
+const T = {
+  // bank of sentences with their true emotion (subset of dair-ai/emotion style)
+  bank:[
+    {t:"I feel like nothing matters anymore",e:"sadness"},
+    {t:"i am so happy that you came",e:"joy"},
+    {t:"i love you with all my heart",e:"love"},
+    {t:"i am really angry with you",e:"anger"},
+    {t:"i am terrified of the dark",e:"fear"},
+    {t:"i cant believe i won the prize",e:"surprise"},
+    {t:"she felt lonely after he left",e:"sadness"},
+    {t:"the party was absolutely wonderful",e:"joy"},
+    {t:"he held her close and whispered",e:"love"},
+    {t:"the rude comment made me furious",e:"anger"},
+    {t:"my heart raced as the dog growled",e:"fear"},
+    {t:"wow that was completely unexpected",e:"surprise"},
+    {t:"tears streamed down her face",e:"sadness"},
+    {t:"i am proud of what we achieved",e:"joy"},
+    {t:"you are the most precious to me",e:"love"},
+    {t:"i am sick of being ignored",e:"anger"},
+    {t:"i worry about everything lately",e:"fear"},
+    {t:"i never thought id see this day",e:"surprise"},
+    {t:"the loss still hurts every day",e:"sadness"},
+    {t:"what a beautiful sunny morning",e:"joy"}
+  ],
+  score:0, q:1, correct:0, total:0, streak:0, cur:null, answered:false,
+  init(){ this.next(); },
+  next(){
+    this.cur=this.bank[Math.floor(Math.random()*this.bank.length)];
+    this.answered=false;
+    $("tSentence").textContent="“"+this.cur.t+"”";
+    const og=$("tOpts"); og.innerHTML="";
+    // shuffle options
+    const opts=[...EMOTIONS].sort(()=>Math.random()-0.5);
+    opts.forEach(e=>{
+      const b=document.createElement("button"); b.className="opt-btn";
+      b.innerHTML=`${EMODATA[e].emoji}<br>${emoLabel(e,State.lang)}`;
+      b.onclick=()=>this.answer(e,b);
+      og.appendChild(b);
+    });
+    $("tExplain").style.display="none";
+    $("tQ").textContent=this.q;
+  },
+  answer(pick, btn){
+    if(this.answered) return; this.answered=true;
+    this.total++;
+    const correct=pick===this.cur.e;
+    const btns=$("tOpts").querySelectorAll(".opt-btn");
+    btns.forEach(b=>{
+      const lbl=b.innerHTML.split("<br>")[1].toLowerCase();
+      const e = EMOTIONS.find(x=>emoLabel(x,State.lang).toLowerCase()===lbl) || EMOTIONS.find(x=>b.textContent.includes(EMODATA[x].emoji));
+      if(e===this.cur.e) b.classList.add("correct");
+      else if(e===pick && !correct) b.classList.add("wrong");
+    });
+    if(correct){ this.score++; this.correct++; this.streak++; Fireworks.burst(); toast("✅ Correct! +1"); }
+    else { this.streak=0; }
+    $("tScore").textContent=this.score;
+    $("tAcc").textContent=(this.total?Math.round(this.correct/this.total*100):0)+"%";
+    $("tStreak").textContent=this.streak;
+    const ex=$("tExplain"); ex.style.display="block";
+    ex.innerHTML = `<div class="card" style="background:var(--card2)">
+      <b>True emotion:</b> <span class="${EMODATA[this.cur.e].cls}">${EMODATA[this.cur.e].emoji} ${emoLabel(this.cur.e,State.lang)}</span><br>
+      <b>Classifier says:</b> <span class="muted">analyzing…</span><br>
+      <span class="muted">${conclusion(this.cur.e,State.lang)}</span></div>`;
+    classifyAsync(this.cur.t).then(r=>{
+      ex.innerHTML = `<div class="card" style="background:var(--card2)">
+        <b>True emotion:</b> <span class="${EMODATA[this.cur.e].cls}">${EMODATA[this.cur.e].emoji} ${emoLabel(this.cur.e,State.lang)}</span><br>
+        <b>Classifier says:</b> <span class="${EMODATA[r.label].cls}">${EMODATA[r.label].emoji} ${emoLabel(r.label,State.lang)}</span> (${r.confidence}%)<br>
+        <span class="muted">${conclusion(this.cur.e,State.lang)}</span></div>`;
+      trackUsage(this.cur.t, r); API.refreshStats();
+    });
+    this.q++;
+  },
+  reset(){ this.score=0;this.q=1;this.correct=0;this.total=0;this.streak=0;this.next();
+    $("tScore").textContent=0;$("tAcc").textContent="0%";$("tStreak").textContent=0; }
+};
+
+/* ---------- INSIGHTS / VIZ ---------- */
+const Viz = {
+  exAll:[
+    {t:"i feel so blessed to have you",true:"love",pred:"love"},
+    {t:"i am overflowing with joy",true:"joy",pred:"joy"},
+    {t:"the dog snapped at me and i froze",true:"fear",pred:"fear"},
+    {t:"i am sick and tired of this",true:"anger",pred:"anger"},
+    {t:"i never expected to see her there",true:"surprise",pred:"surprise"},
+    {t:"i feel empty and hollow inside",true:"sadness",pred:"sadness"},
+    // incorrect examples (error analysis)
+    {t:"i love hiking in the mountains",true:"joy",pred:"love"},
+    {t:"she was surprised by how angry she felt",true:"anger",pred:"surprise"},
+    {t:"i miss the days when we were happy",true:"sadness",pred:"love"},
+    {t:"the scary movie was actually fun",true:"joy",pred:"fear"},
+    {t:"i am afraid i will fail the test",true:"fear",pred:"sadness"},
+    {t:"what a horrible surprise",true:"anger",pred:"surprise"}
+  ],
+  init(){
+    this.drawDist(); this.drawF1(); this.drawConf(); this.filterEx("all");
+    this.loadReal(); // fetch real example predictions + confusion matrix from backend if available
+  },
+  async loadReal(){
+    if(!await Backend.probe()) return;
+    try{
+      const ex = await fetch("/api/examples").then(r=>r.json());
+      if(ex && ex.correct && ex.incorrect){
+        this.exAll = [...ex.correct.map(x=>({t:x.text,true:x.true,pred:x.pred})),
+                       ...ex.incorrect.map(x=>({t:x.text,true:x.true,pred:x.pred}))];
+        this.filterEx("all");
+      }
+      const er = await fetch("/api/errors").then(r=>r.json());
+      if(er && er.confusion_matrix_true_norm){
+        this.realConf = er.confusion_matrix_true_norm;
+        this.drawConf();
+      }
+      // also refresh model table from real metrics
+      const mm = await fetch("/api/metrics").then(r=>r.json());
+      const tb=document.querySelector("#view-viz .card:last-of-type table tbody");
+      if(tb && mm){
+        const rows=[["bow_lr","BoW + Logistic Regression","Baseline"],
+                    ["tfidf_nb","TF-IDF + Naive Bayes","Baseline"],
+                    ["imp_ngram_cw","TF-IDF + n-grams + LogReg (CW)","Improved"],
+                    ["imp_chi2_tuned","TF-IDF + chi2 + tuned LogReg","Improved · best"]];
+        tb.innerHTML = rows.map(r=>`<tr><td>${r[1]}</td><td>${r[2]}</td><td>${mm[r[0]].accuracy.toFixed(3)}</td><td>${mm[r[0]].macro_f1.toFixed(3)}</td><td>${r[0]==='imp_chi2_tuned'?'1-3 grams, chi2 (20k), C=2.0, CW':r[0]==='imp_ngram_cw'?'1-2 grams, class-weighted, min_df=2':r[0]==='bow_lr'?'Unigrams, 10k vocab, stop-words':'Multinomial NB, sublinear TF'}</td></tr>`).join("");
+      }
+    }catch(e){ /* keep static fallback */ }
+  },
+  drawDist(){
+    const data={sadness:4666,joy:5362,love:1304,anger:2159,fear:1937,surprise:572};
+    const cv=$("vDist"),ctx=cv.getContext("2d");
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const max=Math.max(...Object.values(data));
+    const pad=30, w=(cv.width-pad*2)/EMOTIONS.length;
+    EMOTIONS.forEach((e,i)=>{
+      const v=data[e], h=(v/max)*(cv.height-50);
+      const x=pad+i*w+w*0.15, bw=w*0.7, y=cv.height-25-h;
+      ctx.fillStyle=EMODATA[e].color;
+      ctx.fillRect(x,y,bw,h);
+      ctx.fillStyle=getCss("--muted"); ctx.font="10px sans-serif"; ctx.textAlign="center";
+      ctx.fillText(emoLabel(e,State.lang).slice(0,6), x+bw/2, cv.height-10);
+      ctx.fillStyle=getCss("--txt"); ctx.font="bold 10px sans-serif";
+      ctx.fillText(v.toLocaleString(), x+bw/2, y-4);
+    });
+  },
+  drawF1(){
+    const data={sadness:0.94,joy:0.92,love:0.80,anger:0.90,fear:0.87,surprise:0.76};
+    const cv=$("vF1"),ctx=cv.getContext("2d");
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const pad=30, w=(cv.width-pad*2)/EMOTIONS.length;
+    EMOTIONS.forEach((e,i)=>{
+      const v=data[e], h=v*(cv.height-50);
+      const x=pad+i*w+w*0.15, bw=w*0.7, y=cv.height-25-h;
+      ctx.fillStyle=EMODATA[e].color;
+      ctx.fillRect(x,y,bw,h);
+      ctx.fillStyle=getCss("--muted"); ctx.font="10px sans-serif"; ctx.textAlign="center";
+      ctx.fillText(emoLabel(e,State.lang).slice(0,6), x+bw/2, cv.height-10);
+      ctx.fillStyle=getCss("--txt"); ctx.font="bold 10px sans-serif";
+      ctx.fillText(v.toFixed(2), x+bw/2, y-4);
+    });
+  },
+  drawConf(){
+    // normalized confusion matrix rows = true, cols = pred
+    // (real matrix loaded from backend via loadReal(); static fallback below)
+    let M;
+    if(this.realConf && this.realConf.length===6){
+      const labels=["sadness","joy","love","anger","fear","surprise"];
+      M={}; labels.forEach((l,i)=>M[l]=this.realConf[i].map(v=>+v.toFixed(2)));
+    } else {
+    M={
+      sadness:[0.90,0.02,0.01,0.04,0.02,0.01],
+      joy:[0.03,0.91,0.03,0.01,0.00,0.02],
+      love:[0.05,0.10,0.79,0.02,0.01,0.03],
+      anger:[0.04,0.01,0.01,0.85,0.03,0.06],
+      fear:[0.06,0.01,0.00,0.03,0.82,0.08],
+      surprise:[0.03,0.04,0.01,0.04,0.06,0.82]
+    };
+    }
+    const cv=$("vConf"),ctx=cv.getContext("2d");
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const labels=EMOTIONS.map(e=>emoLabel(e,State.lang).slice(0,4));
+    const padL=70,padB=40,padT=20,padR=10;
+    const W=cv.width-padL-padR, H=cv.height-padB-padT;
+    const cw=W/EMOTIONS.length, ch=H/EMOTIONS.length;
+    // header row
+    ctx.font="11px sans-serif"; ctx.textAlign="center"; ctx.fillStyle=getCss("--muted");
+    EMOTIONS.forEach((e,i)=>ctx.fillText(EMODATA[e].emoji, padL+i*cw+cw/2, padT-4));
+    ctx.textAlign="right";
+    EMOTIONS.forEach((e,i)=>ctx.fillText(EMODATA[e].emoji, padL-6, padT+i*ch+ch/2+4));
+    ctx.textAlign="left"; ctx.fillStyle=getCss("--muted");
+    ctx.fillText("true ↓ / pred →", 4, 12);
+    // cells
+    EMOTIONS.forEach((te,i)=>{
+      EMOTIONS.forEach((pe,j)=>{
+        const v=M[te][j];
+        ctx.fillStyle = i===j ? EMODATA[te].color : `rgba(124,92,255,${0.1+v*0.5})`;
+        ctx.fillRect(padL+j*cw, padT+i*ch, cw-2, ch-2);
+        ctx.fillStyle = i===j ? "#fff" : getCss("--txt");
+        ctx.font="bold 11px sans-serif"; ctx.textAlign="center";
+        ctx.fillText(v.toFixed(2), padL+j*cw+cw/2, padT+i*ch+ch/2+4);
+      });
+    });
+  },
+  filterEx(kind){
+    ["exAll","exCorrect","exWrong"].forEach(id=>$(id).classList.remove("active"));
+    $("ex"+(kind==="all"?"All":kind==="correct"?"Correct":"Wrong")).classList.add("active");
+    const tb=$("vEx").querySelector("tbody"); tb.innerHTML="";
+    const data=this.exAll.filter(x=> kind==="all"?true : kind==="correct"?(x.true===x.pred):(x.true!==x.pred));
+    data.forEach(x=>{
+      const ok=x.true===x.pred;
+      const tr=document.createElement("tr");
+      tr.innerHTML=`<td>${D.escape(x.t)}</td>
+        <td><span class="pill ${EMODATA[x.true].bg}">${EMODATA[x.true].emoji} ${emoLabel(x.true,State.lang)}</span></td>
+        <td><span class="pill ${EMODATA[x.pred].bg}">${EMODATA[x.pred].emoji} ${emoLabel(x.pred,State.lang)}</span></td>
+        <td>${ok?'<span class="e-sur">✓ correct</span>':'<span class="e-ang">✗ incorrect</span>'}</td>`;
+      tb.appendChild(tr);
+    });
+  }
+};
+
+/* ---------- API & TOOLS ---------- */
+const API = {
+  batchResults:[],
+  batchRun(){
+    const lines=$("aBatch").value.split("\n").map(s=>s.trim()).filter(Boolean);
+    if(!lines.length){toast("Enter one text per line.");return;}
+    const tb=$("aBatchTbl").querySelector("tbody"); tb.innerHTML='<tr><td colspan="4" class="muted">analyzing…</td></tr>';
+    Promise.all(lines.map(t=>classifyAsync(t))).then(rs=>{
+      this.batchResults=rs.map((r,i)=>({text:lines[i],label:r.label,id:r.id,confidence:r.confidence,scores:r.scores}));
+      tb.innerHTML="";
+      this.batchResults.forEach((r,i)=>{
+        const tr=document.createElement("tr");
+        tr.innerHTML=`<td>${i+1}</td><td>${D.escape(r.text)}</td>
+          <td><span class="pill ${EMODATA[r.label].bg}">${EMODATA[r.label].emoji} ${emoLabel(r.label,State.lang)}</span></td>
+          <td>${r.confidence}%</td>`;
+        tb.appendChild(tr);
+      });
+      lines.forEach(t=>trackUsage(t,classify(t)));
+      API.refreshStats();
+    });
+  },
+  batchExport(fmt){
+    if(!this.batchResults.length){toast("Run a batch first.");return;}
+    if(fmt==="json") download("batch.json",JSON.stringify(this.batchResults,null,2),"application/json");
+    else{
+      const head=["#","text","label","id","confidence",...EMOTIONS.map(e=>"score_"+e)];
+      const rows=this.batchResults.map((r,i)=>[i+1,JSON.stringify(r.text),r.label,r.id,r.confidence,...EMOTIONS.map(e=>r.scores[e].toFixed(4))]);
+      download("batch.csv",head.join(",")+"\n"+rows.map(r=>r.join(",")).join("\n"),"text/csv");
+    }
+  },
+  addCustom(){
+    const e=$("aCustomLabelEmo").value, w=$("aCustomLabelWord").value.trim().toLowerCase();
+    if(!w){toast("Enter a keyword.");return;}
+    Lex.add(e,w); this.renderCustom(); $("aCustomLabelWord").value=""; toast(`Added "${w}" → ${e}`);
+  },
+  renderCustom(){
+    const c=$("aCustomList"); c.innerHTML="";
+    Lex.list().forEach(({e,w})=>{
+      const chip=document.createElement("span"); chip.className="chip";
+      chip.innerHTML=`<span class="${EMODATA[e].cls}">${EMODATA[e].emoji}</span> ${w} <b style="cursor:pointer;color:var(--bad)" onclick="API.removeCustom('${e}','${w}')">✕</b>`;
+      c.appendChild(chip);
+    });
+  },
+  removeCustom(e,w){ Lex.remove(e,w); this.renderCustom(); },
+  setModel(m){ State.model=m; $("aModelSel").value=m; $("sModelBadge").textContent="model: "+m; $("aModelNote").textContent="Active model: "+(MODEL_PARAMS[m]._name)+". Try the Sentence tab to see it in action."; toast("Model → "+m); },
+  refreshStats(){
+    const hot=Object.entries(State.usage.hotWords).sort((a,b)=>b[1]-a[1]).slice(0,12);
+    const stats=[
+      {k:"Total calls",v:State.usage.calls},
+      {k:"Unique words",v:Object.keys(State.usage.hotWords).length},
+      {k:"History items",v:State.history.length}
+    ];
+    $("aStats").innerHTML=stats.map(s=>`<div class="stat-box"><div class="v">${s.v}</div><div class="k">${s.k}</div></div>`).join("");
+    $("aHot").innerHTML=hot.length?hot.map(([w,c])=>`<span class="chip">${w} <b class="muted">${c}</b></span>`).join(""):'<span class="muted">none yet</span>';
+    this.renderHistory();
+  },
+  renderHistory(){
+    const h=$("aHistory");
+    if(!State.history.length){h.innerHTML='<div class="muted">No history yet.</div>';return;}
+    h.innerHTML=State.history.slice(0,8).map(x=>
+      `<div class="history-item"><span class="muted">${x.t}</span> · <span class="${EMODATA[x.label].cls}">${EMODATA[x.label].emoji} ${emoLabel(x.label,State.lang)}</span> ${x.confidence}%<br><span class="muted">"${D.escape(x.text.slice(0,80))}${x.text.length>80?'…':''}"</span></div>`
+    ).join("");
+  },
+  compareLast(){
+    if(State.history.length<2){toast("Need at least 2 history items.");return;}
+    const a=State.history[0], b=State.history[1];
+    const same=a.label===b.label;
+    $("aCompare").innerHTML=`<div class="card" style="background:var(--card2)">
+      <b>Latest:</b> <span class="${EMODATA[a.label].cls}">${emoLabel(a.label,State.lang)}</span> ${a.confidence}%<br>
+      <b>Previous:</b> <span class="${EMODATA[b.label].cls}">${emoLabel(b.label,State.lang)}</span> ${b.confidence}%<br>
+      <b>Difference:</b> ${same?`Same emotion (${emoLabel(a.label,State.lang)}), confidence ${a.confidence-b.confidence>=0?'+':''}${a.confidence-b.confidence} pts.`:`Emotion changed ${emoLabel(b.label,State.lang)} → ${emoLabel(a.label,State.lang)}.`}</div>`;
+  },
+  clearHistory(){ State.history=[]; State.usage.hotWords={}; this.refreshStats(); toast("History cleared."); }
+};
+
+/* ---------- PUBLIC API (window) ---------- */
+/* Sync classify = offline lexicon fallback. Use classifyAsync for live backend. */
+window.EmoAPI = {
+  classify:(t,m)=>classify(t,m),
+  classifyAsync:(t,m)=>classifyAsync(t,m),
+  classifyBatch:(arr,m)=>arr.map(t=>{const r=classify(t,m); return {text:t,label:r.label,id:r.id,confidence:r.confidence,scores:r.scores};}),
+  classifyBatchAsync:(arr,m)=>Promise.all(arr.map(t=>classifyAsync(t,m))).then(rs=>rs.map((r,i)=>({text:arr[i],label:r.label,id:r.id,confidence:r.confidence,scores:r.scores}))),
+  setModel:(m)=>{State.model=m; API.setModel(m);},
+  getModel:()=>State.model,
+  getLabels:()=>[...EMOTIONS],
+  addCustomLabel:(e,w)=>{Lex.add(e,w); API.renderCustom();},
+  backendAvailable:()=>Backend.available,
+  version:"1.0"
+};
+
+/* ---------- MUSIC (Web Audio generative) ---------- */
+const Music = {
+  ctx:null, playing:false, theme:"calm", timer:null, master:null,
+  themes:{
+    calm:{tempo:0.9, scale:[0,2,4,7,9], root:220, type:"sine", dur:1.6, gain:0.06},
+    joyful:{tempo:0.55, scale:[0,4,7,11,12], root:261.63, type:"triangle", dur:0.5, gain:0.07},
+    mysterious:{tempo:1.1, scale:[0,1,3,6,8], root:196, type:"sine", dur:1.4, gain:0.05},
+    energetic:{tempo:0.32, scale:[0,4,7,12,16], root:174.61, type:"sawtooth", dur:0.3, gain:0.05}
+  },
+  ensure(){
+    if(!this.ctx){ this.ctx=new (window.AudioContext||window.webkitAudioContext)(); this.master=this.ctx.createGain(); this.master.gain.value=0.5; this.master.connect(this.ctx.destination); }
+    if(this.ctx.state==="suspended") this.ctx.resume();
+  },
+  toggle(){
+    this.ensure();
+    if(this.playing) this.stop(); else this.start();
+  },
+  start(){
+    this.playing=true;
+    $("mToggle").textContent="⏸";
+    $("homeMusicToggle").textContent="⏸ Pause Music";
+    $("mPulse").classList.add("on");
+    $("musicStatus").textContent="Now playing: "+this.theme;
+    this.schedule();
+  },
+  stop(){
+    this.playing=false;
+    if(this.timer) clearTimeout(this.timer);
+    $("mToggle").textContent="▶";
+    $("homeMusicToggle").textContent="▶ Start Music";
+    $("mPulse").classList.remove("on");
+    $("musicStatus").textContent="Music is off.";
+  },
+  setTheme(t){
+    this.theme=t;
+    $("mThemeSel").value=t; $("homeThemeSel").value=t;
+    if(this.playing) $("musicStatus").textContent="Now playing: "+t;
+  },
+  schedule(){
+    if(!this.playing) return;
+    const th=this.themes[this.theme];
+    const now=this.ctx.currentTime;
+    const note=th.scale[Math.floor(Math.random()*th.scale.length)];
+    const freq=th.root*Math.pow(2,note/12);
+    const osc=this.ctx.createOscillator();
+    const g=this.ctx.createGain();
+    osc.type=th.type; osc.frequency.value=freq;
+    g.gain.setValueAtTime(0,now);
+    g.gain.linearRampToValueAtTime(th.gain, now+0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, now+th.dur);
+    osc.connect(g); g.connect(this.master);
+    osc.start(now); osc.stop(now+th.dur+0.05);
+    // occasional bass note
+    if(Math.random()<0.3){
+      const b=this.ctx.createOscillator(); const bg=this.ctx.createGain();
+      b.type="sine"; b.frequency.value=th.root/2;
+      bg.gain.setValueAtTime(0,now); bg.gain.linearRampToValueAtTime(th.gain*0.7, now+0.1);
+      bg.gain.exponentialRampToValueAtTime(0.0001, now+th.dur*1.5);
+      b.connect(bg); bg.connect(this.master); b.start(now); b.stop(now+th.dur*1.5+0.05);
+    }
+    this.timer=setTimeout(()=>this.schedule(), th.tempo*1000);
+  }
+};
+
+/* ---------- FIREWORKS ---------- */
+const Fireworks = {
+  cv:$("fwCanvas"), ctx:null, parts:[], raf:null,
+  init(){
+    this.ctx=this.cv.getContext("2d");
+    this.resize(); window.addEventListener("resize",()=>this.resize());
+  },
+  resize(){ this.cv.width=window.innerWidth; this.cv.height=window.innerHeight; },
+  burst(x,y){
+    x=x||window.innerWidth/2; y=y||window.innerHeight/2;
+    const colors=["#7c5cff","#5cc8ff","#ff5ca8","#ffd24a","#3ad29f","#ff5c5c"];
+    const n=60+Math.floor(Math.random()*30);
+    for(let i=0;i<n;i++){
+      const ang=Math.random()*Math.PI*2, sp=2+Math.random()*5;
+      this.parts.push({x,y,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,life:1,color:colors[Math.floor(Math.random()*colors.length)],size:2+Math.random()*2});
+    }
+    if(!this.raf) this.loop();
+  },
+  loop(){
+    const ctx=this.ctx;
+    ctx.fillStyle="rgba(15,16,32,0.18)"; ctx.fillRect(0,0,this.cv.width,this.cv.height);
+    ctx.globalCompositeOperation="lighter";
+    this.parts=this.parts.filter(p=>{
+      p.x+=p.vx; p.y+=p.vy; p.vy+=0.06; p.vx*=0.99; p.life-=0.018;
+      if(p.life<=0) return false;
+      ctx.fillStyle=p.color; ctx.globalAlpha=p.life;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill();
+      return true;
+    });
+    ctx.globalAlpha=1; ctx.globalCompositeOperation="source-over";
+    if(this.parts.length){ this.raf=requestAnimationFrame(()=>this.loop()); }
+    else { this.raf=null; ctx.clearRect(0,0,this.cv.width,this.cv.height); }
+  }
+};
+
+/* ---------- THEME TOGGLE ---------- */
+$("themeBtn").onclick=()=>{
+  const b=document.body;
+  const cur=b.getAttribute("data-theme");
+  const next=cur==="dark"?"light":"dark";
+  b.setAttribute("data-theme",next);
+  $("themeBtn").textContent=next==="dark"?"🌙":"☀️";
+  // redraw canvases that read CSS vars
+  setTimeout(()=>{ if($("dOverview").style.display!=="none" && $("dInput").value.trim()) D.run(); if($("view-viz").classList.contains("active")) Viz.init(); },50);
+};
+
+/* ---------- LANG ---------- */
+$("langSel").onchange=(e)=>{ State.lang=e.target.value; toast("Language: "+(State.lang==="zh"?"中文":"English")); 
+  // re-render current view labels that depend on lang where easy
+  if($("sResult").style.display!=="none" && $("sInput").value.trim()) S.run();
+  if($("dOverview").style.display!=="none" && $("dInput").value.trim()) D.run();
+  if($("view-viz").classList.contains("active")) Viz.init();
+};
+
+/* ---------- BOOT ---------- */
+S.bind(); Fireworks.init();
+G.init(); T.init(); Viz.init();
+API.refreshStats(); API.renderCustom();
+$("aModelNote").textContent="Active model: "+(MODEL_PARAMS[State.model]._name)+".";
+// probe backend and show live/offline status in the sentence badge + model note
+Backend.probe().then(ok=>{
+  const tag = ok ? "🟢 live sklearn models" : "⚪ offline (in-browser lexicon)";
+  $("sModelBadge").textContent = "model: "+State.model+" · "+tag;
+  $("aModelNote").textContent = "Active model: "+(MODEL_PARAMS[State.model]._name)+". Backend: "+tag+".";
+  if(ok){ Viz.loadReal(); } // refresh insights with real data
+});
+console.log("%cEmoLens ready. Try: EmoAPI.classify(\"I'm thrilled!\")","color:#7c5cff;font-weight:bold");
+</script>
+</body>
+</html>

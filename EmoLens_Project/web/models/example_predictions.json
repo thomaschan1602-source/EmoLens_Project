@@ -1,0 +1,67 @@
+{
+  "best_model": "imp_chi2_tuned",
+  "correct": [
+    {
+      "text": "im feeling rather rotten so im not very ambitious right now",
+      "true": "sadness",
+      "pred": "sadness"
+    },
+    {
+      "text": "im updating my blog because i feel shitty",
+      "true": "sadness",
+      "pred": "sadness"
+    },
+    {
+      "text": "i never make her separate from me because i don t ever want her to feel like i m ashamed with her",
+      "true": "sadness",
+      "pred": "sadness"
+    },
+    {
+      "text": "i left with my bouquet of red and yellow tulips under my arm feeling slightly more optimistic than when i arrived",
+      "true": "joy",
+      "pred": "joy"
+    },
+    {
+      "text": "i was feeling a little vain when i did this one",
+      "true": "sadness",
+      "pred": "sadness"
+    },
+    {
+      "text": "i cant walk into a shop anywhere where i do not feel uncomfortable",
+      "true": "fear",
+      "pred": "fear"
+    }
+  ],
+  "incorrect": [
+    {
+      "text": "i don t feel particularly agitated",
+      "true": "fear",
+      "pred": "anger"
+    },
+    {
+      "text": "i pay attention it deepens into a feeling of being invaded and helpless",
+      "true": "fear",
+      "pred": "sadness"
+    },
+    {
+      "text": "i just feel extremely comfortable with the group of people that i dont even need to hide myself",
+      "true": "joy",
+      "pred": "anger"
+    },
+    {
+      "text": "i feel very honoured to be included in a magzine which prioritises health and clean living so highly im curious do any of you read magazines concerned with health and clean lifestyles such as the green parent",
+      "true": "joy",
+      "pred": "surprise"
+    },
+    {
+      "text": "i can t stop the anxiety i feel when i m alone when i ve got no distractions",
+      "true": "sadness",
+      "pred": "joy"
+    },
+    {
+      "text": "i have tried to see what it would be like if i liked one of my girl friends but it has never really worked and i can only ever feel an emotional connection to them because they are my friends",
+      "true": "sadness",
+      "pred": "love"
+    }
+  ]
+}

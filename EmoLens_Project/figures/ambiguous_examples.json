@@ -1,0 +1,50 @@
+[
+  {
+    "text": "i didnt feel humiliated",
+    "label": "sadness"
+  },
+  {
+    "text": "i feel low energy i m just thirsty",
+    "label": "sadness"
+  },
+  {
+    "text": "i do not feel reassured anxiety is on each side",
+    "label": "joy"
+  },
+  {
+    "text": "i have the feeling she was amused and delighted",
+    "label": "joy"
+  },
+  {
+    "text": "i feel romantic too",
+    "label": "love"
+  },
+  {
+    "text": "i am feeling horny so i ask her that lets go home",
+    "label": "love"
+  },
+  {
+    "text": "im grabbing a minute to post i feel greedy wrong",
+    "label": "anger"
+  },
+  {
+    "text": "i am feeling grouchy",
+    "label": "anger"
+  },
+  {
+    "text": "i remember feeling acutely distressed for a few days",
+    "label": "fear"
+  },
+  {
+    "text": "i feel strange coming back to work after my one day holiday",
+    "label": "fear"
+  },
+  {
+    "text": "i am now nearly finished the week detox and i feel amazing",
+    "label": "surprise"
+  },
+  {
+    "text": "i feel curious about all this things around",
+    "label": "surprise"
+  }
+]
